@@ -4,6 +4,10 @@ name: npm publish (reusable)
 # trusted publishing (OIDC) は呼んだ側の workflow のファイル名で照合されるので、Trusted Publisher の登録はそちらで行う
 on:
   workflow_call:
+    secrets:
+      NPM_TOKEN:
+        description: 一度も公開していないパッケージの初回 publish にだけ使う一時的なトークン。無ければ trusted publishing (OIDC) で出す
+        required: false
 
 jobs:
   publish:
@@ -30,7 +34,13 @@ jobs:
       # 同じ版の再 publish はレジストリが拒むので、先に有無を確かめる。
       # 未公開の版や初回のパッケージは E404 になるので、それだけを未公開とみなす。
       # ネットワークなどの別のエラーを未公開と取り違えると、不要な publish や見逃しになるため失敗させる
+      #
+      # secret は step の env に NODE_AUTH_TOKEN として直接書かず、NPM_TOKEN で受けて空でないときだけ NODE_AUTH_TOKEN にする。
+      # secret が無いと空の NODE_AUTH_TOKEN が置かれ、setup-node が置いた値を上書きして OIDC の publish を壊す恐れがあるため。
+      # 空のときは何も設定せず、トークンなしの動きと変えない
       - name: Publish if version is not published
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           name=$(node -p "require('./package.json').name")
           version=$(node -p "require('./package.json').version")
@@ -46,6 +56,12 @@ jobs:
           fi
 
           if grep -qE 'E404|404 Not Found' "$err_file"; then
+            if [ -n "$NPM_TOKEN" ]; then
+              export NODE_AUTH_TOKEN="$NPM_TOKEN"
+              echo "NPM_TOKEN あり (npm CLI はまず OIDC を試し、使えなければトークンを使う)"
+            else
+              echo "NPM_TOKEN なし (OIDC で publish する)"
+            fi
             echo "publish: ${name}@${version}"
             npm publish --access public
           else
