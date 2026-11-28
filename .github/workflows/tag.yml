@@ -1,0 +1,43 @@
+name: tag
+
+# master に入ったら VERSION の版でタグ vX.Y.Z を付ける
+on:
+  push:
+    branches: [master]
+
+permissions:
+  contents: write
+
+# 連続した push でタグの確認と作成が競合しないようにする
+concurrency:
+  group: tag
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create tag from VERSION
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          version=$(tr -d '[:space:]' < VERSION)
+          if ! printf '%s' "$version" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::VERSION が X.Y.Z の形ではない: '${version}'"
+            exit 1
+          fi
+          tag="v${version}"
+
+          # fetch の深さに依らず、リモートの実際の状態で確認する
+          existing=$(git ls-remote --tags origin "refs/tags/${tag}")
+          if [ -n "$existing" ]; then
+            echo "skip: タグ ${tag} は既にある。別のコミットを指していても付け替えない"
+            echo "$existing"
+            exit 0
+          fi
+
+          git tag "$tag" "$SHA"
+          git push origin "refs/tags/${tag}"
+          echo "tagged: ${tag} -> ${SHA}"
