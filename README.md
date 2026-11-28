@@ -20,14 +20,18 @@ permissions:
   id-token: write
 jobs:
   publish:
-    uses: nagiyu/nagiyu-workflows/.github/workflows/npm-publish.yml@v0.1.0
+    uses: nagiyu/nagiyu-workflows/.github/workflows/npm-publish.yml@v0.2.0
+    secrets:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 ```
+
+`secrets:` は常にこの形で書いておく。呼ぶ側に `NPM_TOKEN` の secret が無ければ空で渡るので、そのときは trusted publishing (OIDC) で出る。`secrets: inherit` にせず明示で渡すのは、他の secret を渡さないため。
 
 版は `@vX.Y.Z` のタグで指定する。
 
 ### 振る舞い
 
-- `package.json` の `name@version` が未公開なら `npm publish --access public` する。トークンは使わず、trusted publishing で provenance が付く
+- `package.json` の `name@version` が未公開なら `npm publish --access public` する。初回以外はトークンを使わず、trusted publishing で provenance が付く。`NPM_TOKEN` を渡したときも npm CLI はまず OIDC を試し、使えなければトークンを使う
 - 公開済みなら何もしない
 - 未公開かどうかを確かめる `npm view` が、E404 以外のエラー (ネットワークなど) で失敗したときは、publish もスキップもせずに job を失敗させる
 
@@ -38,6 +42,17 @@ jobs:
 - `package.json` の `repository` が、呼ぶ側のリポジトリと一致していること (provenance の照合に要る)
 - ビルドは `package.json` の lifecycle script (`prepack` など。`npm publish` が実行する) で行う。この workflow はビルドしない
 - Node 26 / npm 11 で動くこと
+
+### 初回の publish
+
+まだ無いパッケージには、npmjs.com で Trusted Publisher を登録できない。初回だけ、一時的なトークンで出してから登録する。
+
+1. npmjs.com で publish できる一時的なトークン (granular access token。期限は短くする) を作り、呼ぶ側のリポジトリの secret `NPM_TOKEN` に置く
+2. `master` に入れて publish する
+3. npmjs.com でそのパッケージの Trusted Publisher に、呼ぶ側のリポジトリと、呼ぶ側のワークフローのファイル名を登録する
+4. secret `NPM_TOKEN` とトークンを消す
+
+呼ぶ側の `publish.yml` は書き換えない。secret が無くなれば、以降は OIDC で出る。
 
 ## tag.yml
 
