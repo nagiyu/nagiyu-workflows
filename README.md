@@ -37,7 +37,7 @@ jobs:
 - npmjs.com の Trusted Publisher に、呼ぶ側のリポジトリと、呼ぶ側のワークフローのファイル名 (例の `publish.yml`) を登録する。このリポジトリの `npm-publish.yml` ではない
 - `package.json` の `repository` が、呼ぶ側のリポジトリと一致していること (provenance の照合に要る)
 - ビルドは `package.json` の lifecycle script (`prepack` など。`npm publish` が実行する) で行う。この workflow はビルドしない
-- Node 24 / npm 11 で動くこと
+- Node 26 / npm 11 で動くこと
 
 ## tag.yml
 
