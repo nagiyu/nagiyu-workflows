@@ -1,0 +1,55 @@
+name: npm publish (reusable)
+
+# 別のリポジトリから workflow_call で呼ばれ、呼んだ側のリポジトリのルートにあるパッケージを npmjs.com に出す。
+# trusted publishing (OIDC) は呼んだ側の workflow のファイル名で照合されるので、Trusted Publisher の登録はそちらで行う
+on:
+  workflow_call:
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    # 呼ばれる側にも id-token: write が要る (呼ぶ側にも要る)
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+
+      # trusted publishing は npm CLI 11.5.1 以上が要る
+      - name: Ensure npm for trusted publishing
+        run: |
+          npm install -g npm@11
+          npm --version
+
+      - run: npm ci
+
+      # 同じ版の再 publish はレジストリが拒むので、先に有無を確かめる。
+      # 未公開の版や初回のパッケージは E404 になるので、それだけを未公開とみなす。
+      # ネットワークなどの別のエラーを未公開と取り違えると、不要な publish や見逃しになるため失敗させる
+      - name: Publish if version is not published
+        run: |
+          name=$(node -p "require('./package.json').name")
+          version=$(node -p "require('./package.json').version")
+          err_file=$(mktemp)
+
+          if published=$(npm view "${name}@${version}" version 2>"$err_file"); then
+            if [ -n "$published" ]; then
+              echo "skip: ${name}@${version} は publish 済み"
+              exit 0
+            fi
+            echo "::error::npm view が成功したが版を取得できなかった: ${name}@${version}"
+            exit 1
+          fi
+
+          if grep -qE 'E404|404 Not Found' "$err_file"; then
+            echo "publish: ${name}@${version}"
+            npm publish --access public
+          else
+            echo "::error::npm view が失敗した (未公開ではなく別のエラー): ${name}@${version}"
+            cat "$err_file"
+            exit 1
+          fi
