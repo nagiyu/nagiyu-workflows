@@ -39,7 +39,8 @@ jobs:
 
 - `permissions` に `contents: read` と `id-token: write` を与える。呼ばれる側にも書いてあるが、呼ぶ側でも与えないと OIDC トークンが取れない
 - npmjs.com の Trusted Publisher に、呼ぶ側のリポジトリと、呼ぶ側のワークフローのファイル名 (例の `publish.yml`) を登録する。このリポジトリの `npm-publish.yml` ではない
-- `package.json` の `repository` が、呼ぶ側のリポジトリと一致していること (provenance の照合に要る)
+- Trusted Publisher の allowed actions に `npm publish` を付ける。付けないと publish が 403 で失敗する
+- `package.json` の `repository.url` が、呼ぶ側のリポジトリと完全に一致していること (例: `git+https://github.com/nagiyu/<リポジトリ名>.git`)。provenance の照合に使われ、食い違うと publish が失敗する
 - ビルドは `package.json` の lifecycle script (`prepack` など。`npm publish` が実行する) で行う。この workflow はビルドしない
 - Node 26 / npm 11 で動くこと
 
@@ -49,7 +50,7 @@ jobs:
 
 1. npmjs.com で publish できる一時的なトークン (granular access token。期限は短くする) を作り、呼ぶ側のリポジトリの secret `NPM_TOKEN` に置く
 2. `master` に入れて publish する
-3. npmjs.com でそのパッケージの Trusted Publisher に、呼ぶ側のリポジトリと、呼ぶ側のワークフローのファイル名を登録する
+3. npmjs.com でそのパッケージの Trusted Publisher に、呼ぶ側のリポジトリと、呼ぶ側のワークフローのファイル名を登録し、allowed actions に `npm publish` を付ける
 4. secret `NPM_TOKEN` とトークンを消す
 
 呼ぶ側の `publish.yml` は書き換えない。secret が無くなれば、以降は OIDC で出る。
