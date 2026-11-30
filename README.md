@@ -20,7 +20,7 @@ permissions:
   id-token: write
 jobs:
   publish:
-    uses: nagiyu/nagiyu-workflows/.github/workflows/npm-publish.yml@v0.2.0
+    uses: nagiyu/nagiyu-workflows/.github/workflows/npm-publish.yml@v0.4.0
     secrets:
       NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 ```
@@ -83,13 +83,13 @@ permissions:
   pull-requests: write
 jobs:
   docs-sources:
-    uses: nagiyu/nagiyu-workflows/.github/workflows/docs-sources.yml@v0.3.0
+    uses: nagiyu/nagiyu-workflows/.github/workflows/docs-sources.yml@v0.4.0
 ```
 
 `integration` ブランチを使うリポジトリは、`branches` に `'integration/**'` を足す。docs が `docs` 以外にあるときは、`with:` で `docs-dir` を渡す。
 
 ```yaml
-    uses: nagiyu/nagiyu-workflows/.github/workflows/docs-sources.yml@v0.3.0
+    uses: nagiyu/nagiyu-workflows/.github/workflows/docs-sources.yml@v0.4.0
     with:
       docs-dir: packages/foo/docs
 ```
