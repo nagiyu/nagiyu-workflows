@@ -124,6 +124,52 @@ sources_hash: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 node -e "const c=require('node:crypto'),f=require('node:fs');const h=c.createHash('sha256');for(const p of process.argv.slice(1).sort())h.update(p+'\n'+f.readFileSync(p,'utf8').replace(/\r\n/g,'\n'));console.log(h.digest('hex'))" src/api/client.ts src/api/types.ts
 ```
 
+## npm-weekly-check.yml
+
+呼ぶ側の依存の古さと脆弱性を調べて、呼んだリポジトリに Issue を立てる。
+
+- `npm audit` で脆弱性の件数 (Critical / High / Moderate / Low) と、Critical と High のパッケージ名を集める
+- `npm outdated` で更新できるパッケージの件数と、major 更新のあるパッケージ名を集める。`@nagiyu/*` は別の節に分け、壊れる更新 (メジャーが違う、または 0.x でマイナーが違う) かを添える
+- 毎週 Issue を 1 つ立てる。問題が無い週も立てる。`npm audit` や `npm outdated` の取得に失敗したときも job は失敗にせず、Issue の本文で失敗を知らせる
+- 前の週の Issue が open のまま残っていれば、新しく立てずにスキップする。重い処理 (`npm ci` など) の前に判定し、スキップしたときは job のサマリーに既存の Issue の番号を書く
+- ラベルは使わない。`github-actions[bot]` が作った Issue の本文にある隠しマーカーで見分ける。Issue を閉じれば、次の週に新しく立つ
+- Issue のタイトルは `[NPM管理] YYYY年第WW週 パッケージ管理レポート (YYYY-MM-DD)`。日付と週番号は JST で決める
+- `npm ci` は `--ignore-scripts` で実行する。呼ぶ側の lifecycle script を、この workflow の環境で走らせないため
+- npm workspaces のモノレポでも、ルートで実行すれば全ワークスペースの依存を含む
+
+呼ぶ側の `.github/workflows/npm-weekly-check.yml` の例:
+
+```yaml
+name: npm-weekly-check
+on:
+  schedule:
+    # 毎週土曜日 3:17 JST (金曜日 18:17 UTC)
+    - cron: '17 18 * * 5'
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+jobs:
+  npm-weekly-check:
+    uses: nagiyu/nagiyu-workflows/.github/workflows/npm-weekly-check.yml@v0.4.0
+```
+
+schedule の workflow は、リポジトリの既定のブランチ (develop) の内容で動く。
+
+Node の版を書いたファイルが `.nvmrc` 以外のときは、`with:` で渡す。
+
+```yaml
+    uses: nagiyu/nagiyu-workflows/.github/workflows/npm-weekly-check.yml@v0.4.0
+    with:
+      node-version-file: .node-version
+```
+
+### 呼ぶ側の前提
+
+- `permissions` に `contents: read` と、Issue を立てるための `issues: write` を与える
+- リポジトリのルートに `package.json` と `package-lock.json` がある
+- Node の版を書いたファイルがある。既定は `.nvmrc`
+
 ## tag.yml
 
 `master` に push されたら、`VERSION` の版でタグ `vX.Y.Z` を付ける。タグが既にあれば何もしない (別のコミットを指していても付け替えない)。
