@@ -56,6 +56,74 @@ jobs:
 
 呼ぶ側の `publish.yml` は書き換えない。secret が無くなれば、以降は OIDC で出る。
 
+## docs-sources.yml
+
+呼ぶ側の docs が、出典のコードに追従しているかを検査する。文書はコードの写しになりうるため、frontmatter の `sources` に挙げたファイルのハッシュで、文書を書いたときからコードが変わっていないかを確かめる。PR にはコメントを 1 つだけ持ち、毎回書き換える。
+
+`docs-dir` 配下を再帰的にたどり、すべての `.md` を次のとおり検査する。
+
+- frontmatter が必須。使えるキーは `sources`、`sources_hash`、`unimplemented` だけ
+- `sources` は必須の配列。出典が無い文書は `sources: []` と書く
+- `sources` が空でなければ `sources_hash` が必須。空なら `sources_hash` は書けない
+- `sources` のパスはリポジトリのルートからの相対で、実在するファイルだけを書く。glob (`*?{}`) は書けない
+- `sources_hash` が、今のコードから計算したハッシュと一致する
+- `unimplemented` は `true` のときだけ書ける。PR の向き先が `develop` か `master` のときは `unimplemented: true` もエラーにする
+
+文書の置き場所 (nagiyu-platform の `layout.json`) の検査はしない。ハッシュの計算は nagiyu-platform と同じなので、文書をリポジトリ間で移しても値はそのまま通る。
+
+呼ぶ側の `.github/workflows/docs-sources.yml` の例:
+
+```yaml
+name: docs-sources
+on:
+  pull_request:
+    branches: [develop, master]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  docs-sources:
+    uses: nagiyu/nagiyu-workflows/.github/workflows/docs-sources.yml@v0.3.0
+```
+
+`integration` ブランチを使うリポジトリは、`branches` に `'integration/**'` を足す。docs が `docs` 以外にあるときは、`with:` で `docs-dir` を渡す。
+
+```yaml
+    uses: nagiyu/nagiyu-workflows/.github/workflows/docs-sources.yml@v0.3.0
+    with:
+      docs-dir: packages/foo/docs
+```
+
+同じ PR の古い run を打ち切りたいときは、呼ぶ側で `concurrency` を付ける。この workflow では付けない。
+
+### 呼ぶ側の前提
+
+- `permissions` に `contents: read` と、PR にコメントするための `pull-requests: write` を与える
+- fork からの PR ではトークンが読み取り専用になり、コメントは書けない。コメントの失敗では検査の結果を変えないので、検査そのものは通る
+
+### 文書の frontmatter
+
+```yaml
+---
+sources:
+  - src/api/client.ts
+  - src/api/types.ts
+sources_hash: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+---
+```
+
+出典が無い文書は `sources: []` だけを書く (`sources_hash` は書けない)。
+
+### sources_hash の更新
+
+`sources` のコードを変えたり、`sources` を足したりすると、検査が落ちる。エラーと PR のコメントに「今のコードのハッシュ」が出るので、文書の本文が今のコードと合っているかを見直し、必要なら直したうえで、その値を `sources_hash` に書く。確かめずに値だけ書き換えると、検査が意味を失う。
+
+手元で計算するときは、リポジトリのルートで `sources` のパスを引数に渡す。パスの順は問わない。workflow と同じ値が出る。
+
+```sh
+node -e "const c=require('node:crypto'),f=require('node:fs');const h=c.createHash('sha256');for(const p of process.argv.slice(1).sort())h.update(p+'\n'+f.readFileSync(p,'utf8').replace(/\r\n/g,'\n'));console.log(h.digest('hex'))" src/api/client.ts src/api/types.ts
+```
+
 ## tag.yml
 
 `master` に push されたら、`VERSION` の版でタグ `vX.Y.Z` を付ける。タグが既にあれば何もしない (別のコミットを指していても付け替えない)。
