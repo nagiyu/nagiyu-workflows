@@ -17,11 +17,14 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '26'
           registry-url: https://registry.npmjs.org
+          # id-token: write を持つ job なので、呼ぶ側の package.json の packageManager で有効になる自動キャッシュを使わない。
+          # キャッシュは他の run と共有されるため、publish する中身に外から手を入れる経路を作らない
+          package-manager-cache: false
 
       # trusted publishing は npm CLI 11.5.1 以上が要る
       - name: Ensure npm for trusted publishing
@@ -62,8 +65,14 @@ jobs:
             else
               echo "NPM_TOKEN なし (OIDC で publish する)"
             fi
-            echo "publish: ${name}@${version}"
-            npm publish --access public
+            # プレリリースの版 (0.2.0-next.0 など) は latest を動かさず next に出す。
+            # npm 11 は、プレリリースの版を --tag なしで publish しようとすると止まる
+            case "$version" in
+              *-*) dist_tag=next ;;
+              *) dist_tag=latest ;;
+            esac
+            echo "publish: ${name}@${version} (dist-tag: ${dist_tag})"
+            npm publish --access public --tag "$dist_tag"
           else
             echo "::error::npm view が失敗した (未公開ではなく別のエラー): ${name}@${version}"
             cat "$err_file"
