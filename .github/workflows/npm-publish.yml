@@ -62,8 +62,14 @@ jobs:
             else
               echo "NPM_TOKEN なし (OIDC で publish する)"
             fi
-            echo "publish: ${name}@${version}"
-            npm publish --access public
+            # プレリリースの版 (0.2.0-next.0 など) は latest を動かさず next に出す。
+            # npm 11 は、プレリリースの版を --tag なしで publish しようとすると止まる
+            case "$version" in
+              *-*) dist_tag=next ;;
+              *) dist_tag=latest ;;
+            esac
+            echo "publish: ${name}@${version} (dist-tag: ${dist_tag})"
+            npm publish --access public --tag "$dist_tag"
           else
             echo "::error::npm view が失敗した (未公開ではなく別のエラー): ${name}@${version}"
             cat "$err_file"
