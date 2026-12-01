@@ -1,0 +1,40 @@
+name: Build Docker Image
+description: public ECR へ認証したうえで Docker イメージをビルドする（build args 指定可）
+
+inputs:
+  dockerfile:
+    description: Dockerfile path (e.g. services/stock-tracker/web/Dockerfile)
+    required: true
+  image-tag:
+    description: Docker image tag to build
+    required: true
+  build-args:
+    description: 'Build args as KEY=VALUE lines (e.g. APP_VERSION=1.0.0)'
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Login to public ECR
+      shell: bash
+      env:
+        # コンテナのジョブでは、run に式で埋め込んだ action_path がランナー側のパスのまま残り、スクリプトが見つからない。
+        # env に渡すとコンテナの中のパスに置き換わるため、env 経由で受け取る
+        BUILD_DOCKER_IMAGE_ACTION_PATH: ${{ github.action_path }}
+      run: '"$BUILD_DOCKER_IMAGE_ACTION_PATH/public-ecr-login.sh"'
+
+    - name: Build Docker image
+      shell: bash
+      env:
+        DOCKER_BUILDKIT: 0
+        DOCKER_BUILD_ARGS: ${{ inputs.build-args }}
+        # 入力をシェル文字列へ直接埋め込むとインジェクションになるため、env 経由で渡す
+        BUILD_DOCKER_IMAGE_TAG: ${{ inputs.image-tag }}
+        BUILD_DOCKER_IMAGE_DOCKERFILE: ${{ inputs.dockerfile }}
+        BUILD_DOCKER_IMAGE_ACTION_PATH: ${{ github.action_path }}
+      # ビルドのコンテキストは、呼ぶ側のリポジトリのルート (作業ディレクトリ) になる
+      run: |
+        "$BUILD_DOCKER_IMAGE_ACTION_PATH/docker-build-with-retry.sh" \
+          "$BUILD_DOCKER_IMAGE_TAG" \
+          "$BUILD_DOCKER_IMAGE_DOCKERFILE"
