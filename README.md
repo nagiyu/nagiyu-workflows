@@ -1,6 +1,6 @@
 # nagiyu-workflows
 
-nagiyu の共通パッケージが npm へ publish するための reusable workflow を置くリポジトリ。
+nagiyu の各リポジトリが共通で使う reusable workflow と composite action を置くリポジトリ。
 
 運用ルール・skill・agent・docs の正本は [nagiyu-platform](https://github.com/nagiyu/nagiyu-platform) にある。
 
@@ -169,6 +169,50 @@ Node の版を書いたファイルが `.nvmrc` 以外のときは、`with:` で
 - `permissions` に `contents: read` と、Issue を立てるための `issues: write` を与える
 - リポジトリのルートに `package.json` と `package-lock.json` がある
 - Node の版を書いたファイルがある。既定は `.nvmrc`
+
+## サービスのデプロイの部品 (composite action)
+
+サービスのデプロイと検査で使う composite action を、`.github/actions/<名前>` に置く。呼ぶ側は、自分のワークフローのステップから、このリポジトリのタグを付けて呼ぶ。スクリプトは action のフォルダにあり、呼んだ版のものが使われる。
+
+| action | すること |
+|---|---|
+| `build-docker-image` | public ECR にログインし (失敗したら警告を出して匿名で続ける)、イメージをビルドする。レート制限 (`toomanyrequests`) で失敗したら、60 秒待って 5 回まで再試行する |
+| `push-ecr-image` | private ECR にログインし、`build-docker-image` と同じ手順でビルドして、`tags` のすべてのタグで push する。出力 `image-uri` は 1 つ目のタグのイメージ |
+| `health-check` | `base-url` と `path` (既定 `/api/health`) をつないだ URL が 200 を返すまで再試行する。返らなければ失敗する |
+| `get-stack-output` | CloudFormation のスタックの出力を、出力 `value` に返す。スタックやキーが無く値が取れなければ失敗する |
+
+入力と出力は、各フォルダの `action.yml` にある。
+
+呼ぶ側のステップの例:
+
+```yaml
+      - name: Get repository URI
+        id: ecr
+        uses: nagiyu/nagiyu-workflows/.github/actions/get-stack-output@v0.4.0
+        with:
+          stack-name: my-service-ecr-dev
+          output-key: RepositoryUri
+
+      - name: Build and push image
+        uses: nagiyu/nagiyu-workflows/.github/actions/push-ecr-image@v0.4.0
+        with:
+          repository-uri: ${{ steps.ecr.outputs.value }}
+          dockerfile: web/Dockerfile
+          tags: |
+            ${{ github.sha }}
+            latest
+
+      - name: Health check
+        uses: nagiyu/nagiyu-workflows/.github/actions/health-check@v0.4.0
+        with:
+          base-url: https://example.nagiyu.com
+```
+
+### 呼ぶ側の前提
+
+- イメージのビルドのコンテキストは、作業ディレクトリ (呼ぶ側のリポジトリのルート) になる。`dockerfile` もそこからの相対で書く
+- `build-docker-image` と `push-ecr-image` は、ランナーの `aws` と `docker` を使う。AWS の認証情報は、呼ぶ側が先に用意する (`aws-actions/configure-aws-credentials` など)。public ECR のログインには `ecr-public:GetAuthorizationToken` と `sts:GetServiceBearerToken` が要るが、無くてもビルドは続く
+- `get-stack-output` は `cloudformation:DescribeStacks` を使う
 
 ## tag.yml
 
