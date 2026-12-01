@@ -20,7 +20,7 @@ permissions:
   id-token: write
 jobs:
   publish:
-    uses: nagiyu/nagiyu-workflows/.github/workflows/npm-publish.yml@v0.4.0
+    uses: nagiyu/nagiyu-workflows/.github/workflows/npm-publish.yml@v0.5.0
     secrets:
       NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 ```
@@ -83,13 +83,13 @@ permissions:
   pull-requests: write
 jobs:
   docs-sources:
-    uses: nagiyu/nagiyu-workflows/.github/workflows/docs-sources.yml@v0.4.0
+    uses: nagiyu/nagiyu-workflows/.github/workflows/docs-sources.yml@v0.5.0
 ```
 
 `integration` ブランチを使うリポジトリは、`branches` に `'integration/**'` を足す。docs が `docs` 以外にあるときは、`with:` で `docs-dir` を渡す。
 
 ```yaml
-    uses: nagiyu/nagiyu-workflows/.github/workflows/docs-sources.yml@v0.4.0
+    uses: nagiyu/nagiyu-workflows/.github/workflows/docs-sources.yml@v0.5.0
     with:
       docs-dir: packages/foo/docs
 ```
@@ -151,7 +151,7 @@ permissions:
   issues: write
 jobs:
   npm-weekly-check:
-    uses: nagiyu/nagiyu-workflows/.github/workflows/npm-weekly-check.yml@v0.4.0
+    uses: nagiyu/nagiyu-workflows/.github/workflows/npm-weekly-check.yml@v0.5.0
 ```
 
 schedule の workflow は、リポジトリの既定のブランチ (develop) の内容で動く。
@@ -159,7 +159,7 @@ schedule の workflow は、リポジトリの既定のブランチ (develop) �
 Node の版を書いたファイルが `.nvmrc` 以外のときは、`with:` で渡す。
 
 ```yaml
-    uses: nagiyu/nagiyu-workflows/.github/workflows/npm-weekly-check.yml@v0.4.0
+    uses: nagiyu/nagiyu-workflows/.github/workflows/npm-weekly-check.yml@v0.5.0
     with:
       node-version-file: .node-version
 ```
@@ -188,13 +188,13 @@ Node の版を書いたファイルが `.nvmrc` 以外のときは、`with:` で
 ```yaml
       - name: Get repository URI
         id: ecr
-        uses: nagiyu/nagiyu-workflows/.github/actions/get-stack-output@v0.4.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/get-stack-output@v0.5.0
         with:
           stack-name: my-service-ecr-dev
           output-key: RepositoryUri
 
       - name: Build and push image
-        uses: nagiyu/nagiyu-workflows/.github/actions/push-ecr-image@v0.4.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/push-ecr-image@v0.5.0
         with:
           repository-uri: ${{ steps.ecr.outputs.value }}
           dockerfile: web/Dockerfile
@@ -203,7 +203,7 @@ Node の版を書いたファイルが `.nvmrc` 以外のときは、`with:` で
             latest
 
       - name: Health check
-        uses: nagiyu/nagiyu-workflows/.github/actions/health-check@v0.4.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/health-check@v0.5.0
         with:
           base-url: https://example.nagiyu.com
 ```
