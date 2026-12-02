@@ -1,0 +1,25 @@
+name: Docs Sources Comment
+description: docs-sources の結果を PR のコメントにする。PR にはコメントを 1 つだけ持ち、毎回書き換える
+
+inputs:
+  body:
+    description: docs-sources の出力 body をそのまま渡す
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # fork の PR ではトークンが読み取り専用でコメントできないが、それで検査の結果は変えない
+    - name: PR のコメントを作る、または更新する
+      if: ${{ github.event.pull_request != null && inputs.body != '' }}
+      continue-on-error: true
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        DOCS_SOURCES_COMMENT_PR_NUMBER: ${{ github.event.pull_request.number }}
+        DOCS_SOURCES_COMMENT_BODY_B64: ${{ inputs.body }}
+        # コンテナのジョブでは、run に式で埋め込んだ action_path がランナー側のパスのまま残り、スクリプトが見つからない。
+        # env に渡すとコンテナの中のパスに置き換わるため、env 経由で受け取る
+        DOCS_SOURCES_COMMENT_ACTION_PATH: ${{ github.action_path }}
+      run: '"$DOCS_SOURCES_COMMENT_ACTION_PATH/comment.sh"'

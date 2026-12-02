@@ -1,0 +1,313 @@
+// npm audit と npm outdated の結果を集計し、Issue のタイトルと本文を作る。
+// 入出力 (環境変数、ファイル、GITHUB_OUTPUT など) は main.mjs が受け持ち、ここはテストできる関数だけを置く
+
+export const MARKER = '<!-- nagiyu-workflows:npm-weekly-check -->';
+// 取得に失敗した項目の件数セルに入れる表記。0 と区別するため
+export const FAILED_CELL = '取得失敗';
+// Issue の本文の上限 (65536 文字) を超えて起票に失敗しないよう、バイト数で余裕を持って切る
+export const MAX_BODY_BYTES = 60000;
+
+export const AUDIT_FAILED = Object.freeze({
+  error: true,
+  critical: 0,
+  high: 0,
+  moderate: 0,
+  low: 0,
+  criticalPackages: [],
+  highPackages: [],
+});
+
+export const OUTDATED_FAILED = Object.freeze({
+  error: true,
+  count: 0,
+  majorCount: 0,
+  majorPackages: [],
+  nagiyuCount: 0,
+  nagiyuBreakingCount: 0,
+  nagiyuPackages: [],
+});
+
+function isObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** npm が JSON でエラーを返したか ({"error": {"code": ..., "summary": ...}}) */
+function isNpmError(json) {
+  return isObject(json) && isObject(json.error) && ('code' in json.error || 'summary' in json.error);
+}
+
+/** JSON として読む。空や JSON でなければ null */
+function parseJson(raw) {
+  if (typeof raw !== 'string' || raw.trim() === '') return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+/** null と false を既定値に置き換える (jq の `//` と同じ) */
+function or(value, fallback) {
+  return value === null || value === undefined || value === false ? fallback : value;
+}
+
+/** 文字列を UTF-16 のコード単位ではなく、コードポイントの順で比べる */
+function compareStrings(a, b) {
+  const x = [...a];
+  const y = [...b];
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    const d = x[i].codePointAt(0) - y[i].codePointAt(0);
+    if (d !== 0) return d;
+  }
+  return x.length - y.length;
+}
+
+/** null を先に、文字列をコードポイントの順に並べ、重複を除く */
+function uniqueSorted(values) {
+  return [...new Set(values)].sort((a, b) => {
+    if (a === b) return 0;
+    if (a === null || a === undefined) return -1;
+    if (b === null || b === undefined) return 1;
+    return compareStrings(String(a), String(b));
+  });
+}
+
+/**
+ * `npm audit --json` の出力を集計する。
+ * npm audit --json は脆弱性が無くても metadata を含む JSON を出す。
+ * 出力が空、JSON でない、または npm のエラーを返したときは、0 件と区別して取得失敗にする
+ * (0 件として報告すると、本文が問題なしに見えるため)
+ */
+export function summarizeAudit(raw) {
+  const json = parseJson(raw);
+  if (!isObject(json) || isNpmError(json)) return { ...AUDIT_FAILED };
+  const counts = or(json.metadata?.vulnerabilities, {});
+  const vulnerabilities = or(json.vulnerabilities, {});
+  if (!isObject(vulnerabilities)) return { ...AUDIT_FAILED };
+  const bySeverity = (severity) =>
+    uniqueSorted(
+      Object.entries(vulnerabilities)
+        .filter(([, v]) => isObject(v) && v.severity === severity)
+        .map(([name]) => name),
+    );
+  return {
+    critical: or(counts.critical, 0),
+    high: or(counts.high, 0),
+    moderate: or(counts.moderate, 0),
+    low: or(counts.low, 0),
+    criticalPackages: bySeverity('critical'),
+    highPackages: bySeverity('high'),
+  };
+}
+
+/** 版の先頭の数字 3 つ ([major, minor, patch])。数字が無い部分は 0 */
+function versionParts(version) {
+  const m = version.match(/^([0-9]+)\.?([0-9]*)\.?([0-9]*)/);
+  return [m[1], m[2], m[3]].map((part) => (part === '' ? 0 : Number(part)));
+}
+
+function compareVersions(a, b) {
+  for (let i = 0; i < 3; i++) {
+    if (a[i] !== b[i]) return a[i] - b[i];
+  }
+  return 0;
+}
+
+function startsWithDigit(value) {
+  return typeof value === 'string' && /^[0-9]/.test(value);
+}
+
+/** npm outdated --json の形の違い (依存元ごとの配列、配列のトップ) をならして、1 件ずつにする */
+function flattenOutdated(json) {
+  const entry = (name, value) => ({
+    name: or(name, null),
+    current: or(value?.current, null),
+    latest: or(value?.latest, null),
+  });
+  if (isObject(json)) {
+    return Object.entries(json).flatMap(([name, value]) =>
+      Array.isArray(value) ? value.map((v) => entry(name, v)) : [entry(name, value)],
+    );
+  }
+  if (Array.isArray(json)) return json.map((v) => entry(or(v?.name, v?.package), v));
+  return [];
+}
+
+/**
+ * `npm outdated --json` の出力を集計する。
+ * - npm outdated --json は更新可能なものが無くても {} を出す。出力が空なのはコマンド自体が失敗した場合で、0 件と区別する
+ * - 同じパッケージが依存元ごとに複数回出るため、名前の重複を除いて数える
+ * - @nagiyu/* は別の節に出すため、count と major の集計には含めない
+ * - 範囲 (^0.1.1 など) の外に出た版も拾うため、範囲内の最新を指す wanted ではなく latest と比べる
+ * - 0.x の間はマイナー版を上げる変更が壊れる変更になるので、breaking はメジャー差、または 0.x でのマイナー差とする
+ */
+export function summarizeOutdated(raw) {
+  const json = parseJson(raw);
+  if (json === null || isNpmError(json)) return { ...OUTDATED_FAILED };
+
+  const everything = flattenOutdated(json);
+  const isNagiyu = (item) => (item.name ?? '').startsWith('@nagiyu/');
+  const others = everything.filter((item) => !isNagiyu(item));
+
+  const nagiyuAll = everything
+    .filter(isNagiyu)
+    .filter((item) => startsWithDigit(item.current) && startsWithDigit(item.latest))
+    .map((item) => ({ item, c: versionParts(item.current), l: versionParts(item.latest) }))
+    .filter(({ c, l }) => compareVersions(l, c) > 0)
+    .map(({ item, c, l }) => ({
+      name: item.name,
+      current: item.current,
+      latest: item.latest,
+      breaking: l[0] !== c[0] || (c[0] === 0 && l[1] !== c[1]),
+    }))
+    .sort(
+      (a, b) =>
+        compareStrings(a.name, b.name) ||
+        compareStrings(a.current, b.current) ||
+        compareStrings(a.latest, b.latest),
+    );
+  const nagiyu = nagiyuAll.filter(
+    (pkg, i) =>
+      i === 0 ||
+      pkg.name !== nagiyuAll[i - 1].name ||
+      pkg.current !== nagiyuAll[i - 1].current ||
+      pkg.latest !== nagiyuAll[i - 1].latest,
+  );
+
+  const names = uniqueSorted(others.map((item) => item.name));
+  const majorPackages = uniqueSorted(
+    others
+      .filter((item) => startsWithDigit(item.current) && startsWithDigit(item.latest))
+      .filter((item) => versionParts(item.latest)[0] > versionParts(item.current)[0])
+      .map((item) => item.name),
+  );
+
+  return {
+    count: names.length,
+    majorCount: majorPackages.length,
+    majorPackages,
+    nagiyuCount: nagiyu.length,
+    nagiyuBreakingCount: nagiyu.filter((pkg) => pkg.breaking).length,
+    nagiyuPackages: nagiyu,
+  };
+}
+
+/** JST の日時の各部分。実行時刻 (金曜 18:17 UTC など) は UTC では前日にあたりうるため、JST で決める */
+export function jstParts(date) {
+  const jst = new Date(date.getTime() + 9 * 60 * 60 * 1000);
+  const pad = (n) => String(n).padStart(2, '0');
+  const year = jst.getUTCFullYear();
+  const startOfYear = Date.UTC(year, 0, 1);
+  const yday = Math.floor((Date.UTC(year, jst.getUTCMonth(), jst.getUTCDate()) - startOfYear) / 86400000);
+  // date +%U と同じ。日曜日を週の始まりとし、年の最初の日曜日より前は第 00 週
+  const week = Math.floor((yday + 7 - jst.getUTCDay()) / 7);
+  const day = `${year}-${pad(jst.getUTCMonth() + 1)}-${pad(jst.getUTCDate())}`;
+  return {
+    year: String(year),
+    week: pad(week),
+    date: day,
+    time: `${day} ${pad(jst.getUTCHours())}:${pad(jst.getUTCMinutes())} JST`,
+  };
+}
+
+/** Issue のタイトル */
+export function buildTitle(now) {
+  const { year, week, date } = jstParts(now);
+  return `[NPM管理] ${year}年第${week}週 パッケージ管理レポート (${date})`;
+}
+
+function packageList(packages) {
+  return packages.map((p) => `\`${p}\``).join(', ');
+}
+
+/** Issue の本文。audit と outdated は summarizeAudit と summarizeOutdated の結果 */
+export function buildBody(audit, outdated, now) {
+  const auditFailed = Boolean(audit.error);
+  const outdatedFailed = Boolean(outdated.error);
+  const failedSources = [];
+  if (auditFailed) failedSources.push('npm audit');
+  if (outdatedFailed) failedSources.push('npm outdated');
+
+  const countCell = (value, failed) => (failed ? FAILED_CELL : String(value));
+
+  const outdatedCell = () => {
+    if (outdatedFailed) return FAILED_CELL;
+    const count = outdated.count ?? 0;
+    if (count === 0) return '0';
+    return `${count} (うち major 更新 ${outdated.majorCount ?? 0})`;
+  };
+
+  const detectionSection = () => {
+    const lines = [];
+    if (audit.criticalPackages?.length) lines.push(`- **Critical**: ${packageList(audit.criticalPackages)}`);
+    if (audit.highPackages?.length) lines.push(`- **High**: ${packageList(audit.highPackages)}`);
+    if (outdated.majorPackages?.length) lines.push(`- **major 更新あり**: ${packageList(outdated.majorPackages)}`);
+    if (lines.length === 0) return '';
+    return `\n## 検出対象\n\n${lines.join('\n')}\n`;
+  };
+
+  // 取得に失敗したときは件数を出せないので節を省き、対応方針の行で失敗を伝える
+  const nagiyuSection = () => {
+    const packages = outdated.nagiyuPackages ?? [];
+    if (outdatedFailed || packages.length === 0) return '';
+    const lines = packages.map((pkg) => {
+      const mark = pkg.breaking ? '壊れる更新' : '壊れない更新';
+      return `- \`${pkg.name}\`: ${pkg.current} → ${pkg.latest} (${mark})`;
+    });
+    return `\n## \`@nagiyu/*\` の更新\n\n${lines.join('\n')}\n`;
+  };
+
+  // チェックが失敗しているのに「検出されていません」と出すと、取得失敗が健全な状態と区別できなくなる
+  const policyLine = () => {
+    const lines = [];
+    if (failedSources.length > 0) {
+      lines.push(
+        `⚠️ 一部のチェックが実行に失敗しています (${failedSources.join(', ')})。件数は不完全です。CI ログを確認してください。`,
+      );
+    }
+    if ((audit.critical ?? 0) > 0 || (audit.high ?? 0) > 0) {
+      lines.push('⚠️ Critical / High の脆弱性が検出されています。対応を推奨します。');
+    } else if (failedSources.length === 0) {
+      lines.push('✅ Critical / High の脆弱性は検出されていません。');
+    }
+    return lines.join('\n');
+  };
+
+  const body = `${MARKER}
+# 週次npm管理レポート
+
+- 検出日時: ${jstParts(now).time}
+
+## 検出サマリー
+
+| 項目 | 件数 |
+|---|---:|
+| 脆弱性 Critical | ${countCell(audit.critical ?? 0, auditFailed)} |
+| 脆弱性 High | ${countCell(audit.high ?? 0, auditFailed)} |
+| 脆弱性 Moderate | ${countCell(audit.moderate ?? 0, auditFailed)} |
+| 脆弱性 Low | ${countCell(audit.low ?? 0, auditFailed)} |
+| 更新可能パッケージ | ${outdatedCell()} |
+${detectionSection()}${nagiyuSection()}
+## 対応方針
+
+${policyLine()}
+
+上記は検出日時点のスナップショットです。**作業時は以下を実行し、その時点の最新情報に基づいて進めてください。**
+
+\`\`\`bash
+npm audit
+npm outdated
+\`\`\`
+`;
+  return truncateBody(body);
+}
+
+/** 本文の上限に収まるよう、UTF-8 の文字の途中で切らずにバイト数で切り詰める */
+export function truncateBody(body) {
+  const bytes = Buffer.from(body, 'utf8');
+  if (bytes.length <= MAX_BODY_BYTES) return body;
+  let end = MAX_BODY_BYTES;
+  // 文字の途中 (継続バイト) で切らないよう、文字の先頭まで戻る
+  while (end > 0 && (bytes[end] & 0xc0) === 0x80) end--;
+  return `${bytes.subarray(0, end).toString('utf8')}\n\n(長いため、ここで切り詰めました。全体は \`npm audit\` と \`npm outdated\` で確かめてください)\n`;
+}

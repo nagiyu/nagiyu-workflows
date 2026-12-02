@@ -1,0 +1,101 @@
+name: ci
+
+# 配っている composite action のスクリプトを、このリポジトリで確かめる。
+# 単体テストと、action を見本のファイルに対して実際に動かすことの 2 つで見る
+on:
+  pull_request:
+    branches: [develop, master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: スクリプトの単体テスト
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # docs-sources はランナーの Node で動くので、setup-node を使わずに同じ Node で確かめる
+      - name: node --test
+        run: node --test test/*.test.mjs
+
+  docs-sources:
+    name: docs-sources を見本で動かす
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: 通るはずの見本
+        id: pass
+        uses: ./.github/actions/docs-sources
+        with:
+          docs-dir: test/fixtures/docs-sources/pass/docs
+
+      - name: 落ちるはずの見本
+        id: fail
+        continue-on-error: true
+        uses: ./.github/actions/docs-sources
+        with:
+          docs-dir: test/fixtures/docs-sources/fail/docs
+
+      # 落ちたときも outputs が渡ること (呼ぶ側はそれでコメントの job に本文を渡す) を確かめる
+      - name: 結果を確かめる
+        env:
+          PASS_RESULT: ${{ steps.pass.outputs.result }}
+          FAIL_OUTCOME: ${{ steps.fail.outcome }}
+          FAIL_RESULT: ${{ steps.fail.outputs.result }}
+          FAIL_BODY: ${{ steps.fail.outputs.body }}
+        run: |
+          set -euo pipefail
+          [ "$PASS_RESULT" = success ] || { echo "::error::通るはずの見本の result が success でない: $PASS_RESULT"; exit 1; }
+          [ "$FAIL_OUTCOME" = failure ] || { echo "::error::落ちるはずの見本で、step が失敗していない: $FAIL_OUTCOME"; exit 1; }
+          [ "$FAIL_RESULT" = failure ] || { echo "::error::落ちるはずの見本の result が failure でない: $FAIL_RESULT"; exit 1; }
+          body=$(printf '%s' "$FAIL_BODY" | base64 -d)
+          grep -qF '<!-- nagiyu-workflows:docs-sources -->' <<< "$body" || { echo "::error::本文にマーカーが無い"; exit 1; }
+          grep -qF '## docs の出典の検査: 失敗' <<< "$body" || { echo "::error::本文が失敗になっていない"; exit 1; }
+
+  npm-weekly-check:
+    name: npm-weekly-check を見本で動かす
+    runs-on: ubuntu-latest
+    # 既存の Issue を探すために issues: read が要る。Issue は立てない
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # action は作業ディレクトリ (呼ぶ側のリポジトリのルート) を調べるので、見本をルートに置く
+      - name: 見本をルートに置く
+        run: cp test/fixtures/npm-weekly-check/package.json test/fixtures/npm-weekly-check/package-lock.json test/fixtures/npm-weekly-check/.nvmrc .
+
+      - name: npm-weekly-check
+        id: check
+        uses: ./.github/actions/npm-weekly-check
+
+      # このリポジトリには npm-weekly-check の Issue が無いので、Issue を立てる側に進む
+      - name: 結果を確かめる
+        env:
+          SHOULD_CREATE: ${{ steps.check.outputs.should-create }}
+          TITLE: ${{ steps.check.outputs.title }}
+          BODY: ${{ steps.check.outputs.body }}
+        run: |
+          set -euo pipefail
+          [ "$SHOULD_CREATE" = true ] || { echo "::error::should-create が true でない: $SHOULD_CREATE"; exit 1; }
+          grep -qE '^\[NPM管理\] [0-9]{4}年第[0-9]{2}週 パッケージ管理レポート \([0-9]{4}-[0-9]{2}-[0-9]{2}\)$' <<< "$TITLE" \
+            || { echo "::error::タイトルの形が違う: $TITLE"; exit 1; }
+          body=$(printf '%s' "$BODY" | base64 -d)
+          grep -qF '<!-- nagiyu-workflows:npm-weekly-check -->' <<< "$body" || { echo "::error::本文にマーカーが無い"; exit 1; }
+          # 依存の無い見本なので、取得に失敗せず、問題なしになる
+          grep -qF '✅ Critical / High の脆弱性は検出されていません。' <<< "$body" \
+            || { echo "::error::本文が問題なしになっていない"; printf '%s\n' "$body"; exit 1; }

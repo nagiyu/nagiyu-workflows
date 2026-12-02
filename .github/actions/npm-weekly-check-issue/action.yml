@@ -1,0 +1,26 @@
+name: NPM Weekly Check Issue
+description: npm-weekly-check が作ったタイトルと本文で、Issue を立てる。ラベルと assignee は付けない
+
+inputs:
+  title:
+    description: npm-weekly-check の出力 title をそのまま渡す
+    required: true
+  body:
+    description: npm-weekly-check の出力 body をそのまま渡す
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # 重複はマーカーで見分け、担当は人が決めるので、ラベルと assignee は付けない
+    - name: Issue を作る
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        NPM_WEEKLY_CHECK_ISSUE_TITLE: ${{ inputs.title }}
+        NPM_WEEKLY_CHECK_ISSUE_BODY_B64: ${{ inputs.body }}
+        # コンテナのジョブでは、run に式で埋め込んだ action_path がランナー側のパスのまま残り、スクリプトが見つからない。
+        # env に渡すとコンテナの中のパスに置き換わるため、env 経由で受け取る
+        NPM_WEEKLY_CHECK_ISSUE_ACTION_PATH: ${{ github.action_path }}
+      run: '"$NPM_WEEKLY_CHECK_ISSUE_ACTION_PATH/create-issue.sh"'
