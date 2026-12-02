@@ -56,9 +56,18 @@ jobs:
 
 呼ぶ側の `publish.yml` は書き換えない。secret が無くなれば、以降は OIDC で出る。
 
-## docs-sources.yml
+## docs-sources (composite action)
 
 呼ぶ側の docs が、出典のコードに追従しているかを検査する。文書はコードの写しになりうるため、frontmatter の `sources` に挙げたファイルのハッシュで、文書を書いたときからコードが変わっていないかを確かめる。PR にはコメントを 1 つだけ持ち、毎回書き換える。
+
+action は 2 つに分かれている。書き込みの権限を、検査の job から切り離すため。
+
+| action | すること |
+|---|---|
+| `docs-sources` | 作業ディレクトリ (呼ぶ側のリポジトリのルート) の docs を検査し、問題があれば失敗する。失敗しても、出力 `body` (PR のコメントの本文) は返す |
+| `docs-sources-comment` | `docs-sources` の `body` を、PR のコメントとして作るか書き換える。PR 以外のイベントでは何もしない |
+
+v0.5.0 までは reusable workflow (`.github/workflows/docs-sources.yml`) だった。それより後の版に上げるときは、下の例のとおりに書き換える。
 
 `docs-dir` 配下を再帰的にたどり、すべての `.md` を次のとおり検査する。
 
@@ -82,23 +91,47 @@ permissions:
   contents: read
   pull-requests: write
 jobs:
-  docs-sources:
-    uses: nagiyu/nagiyu-workflows/.github/workflows/docs-sources.yml@v0.5.0
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      body: ${{ steps.check.outputs.body }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: check
+        uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources@v0.5.0
+
+  comment:
+    runs-on: ubuntu-latest
+    needs: check
+    # 検査が落ちたときもコメントする
+    if: ${{ always() && needs.check.outputs.body != '' }}
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources-comment@v0.5.0
+        with:
+          body: ${{ needs.check.outputs.body }}
 ```
 
-`integration` ブランチを使うリポジトリは、`branches` に `'integration/**'` を足す。docs が `docs` 以外にあるときは、`with:` で `docs-dir` を渡す。
+`integration` ブランチを使うリポジトリは、`branches` に `'integration/**'` を足す。docs が `docs` 以外にあるときは、`docs-sources` に `with:` で `docs-dir` を渡す。
 
 ```yaml
-    uses: nagiyu/nagiyu-workflows/.github/workflows/docs-sources.yml@v0.5.0
-    with:
-      docs-dir: packages/foo/docs
+      - id: check
+        uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources@v0.5.0
+        with:
+          docs-dir: packages/foo/docs
 ```
 
-同じ PR の古い run を打ち切りたいときは、呼ぶ側で `concurrency` を付ける。この workflow では付けない。
+同じ PR の古い run を打ち切りたいときは、呼ぶ側で `concurrency` を付ける。
 
 ### 呼ぶ側の前提
 
-- `permissions` に `contents: read` と、PR にコメントするための `pull-requests: write` を与える
+- 検査の job に `contents: read`、コメントの job に `pull-requests: write` を与える
+- 検査の job で、先に呼ぶ側のリポジトリを checkout する。`docs-sources` は setup-node を使わず、ランナーの Node で動く
 - fork からの PR ではトークンが読み取り専用になり、コメントは書けない。コメントの失敗では検査の結果を変えないので、検査そのものは通る
 
 ### 文書の frontmatter
@@ -118,15 +151,24 @@ sources_hash: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 
 `sources` のコードを変えたり、`sources` を足したりすると、検査が落ちる。エラーと PR のコメントに「今のコードのハッシュ」が出るので、文書の本文が今のコードと合っているかを見直し、必要なら直したうえで、その値を `sources_hash` に書く。確かめずに値だけ書き換えると、検査が意味を失う。
 
-手元で計算するときは、リポジトリのルートで `sources` のパスを引数に渡す。パスの順は問わない。workflow と同じ値が出る。
+手元で計算するときは、リポジトリのルートで `sources` のパスを引数に渡す。パスの順は問わない。action と同じ値が出る。
 
 ```sh
 node -e "const c=require('node:crypto'),f=require('node:fs');const h=c.createHash('sha256');for(const p of process.argv.slice(1).sort())h.update(p+'\n'+f.readFileSync(p,'utf8').replace(/\r\n/g,'\n'));console.log(h.digest('hex'))" src/api/client.ts src/api/types.ts
 ```
 
-## npm-weekly-check.yml
+## npm-weekly-check (composite action)
 
 呼ぶ側の依存の古さと脆弱性を調べて、呼んだリポジトリに Issue を立てる。
+
+action は 2 つに分かれている。書き込みの権限を、依存を入れて調べる job から切り離すため。
+
+| action | すること |
+|---|---|
+| `npm-weekly-check` | 既存の Issue を探し、無ければ依存を調べて、Issue のタイトルと本文を出力 (`should-create`、`title`、`body`) に返す |
+| `npm-weekly-check-issue` | `npm-weekly-check` の `title` と `body` で、ラベル `claude` を付けた Issue を立てる |
+
+v0.5.0 までは reusable workflow (`.github/workflows/npm-weekly-check.yml`) だった。それより後の版に上げるときは、下の例のとおりに書き換える。
 
 - `npm audit` で脆弱性の件数 (Critical / High / Moderate / Low) と、Critical と High のパッケージ名を集める
 - `npm outdated` で更新できるパッケージの件数と、major 更新のあるパッケージ名を集める。`@nagiyu/*` は別の節に分け、壊れる更新 (メジャーが違う、または 0.x でマイナーが違う) かを添える
@@ -135,7 +177,7 @@ node -e "const c=require('node:crypto'),f=require('node:fs');const h=c.createHas
 - Issue にラベル `claude` を付けて、Issue の窓口を呼ぶ。呼ぶ側にラベルが無ければ作る
 - 自分が立てた Issue は、ラベルではなく、`github-actions[bot]` が作った Issue の本文にある隠しマーカーで見分ける。Issue を閉じれば、次の週に新しく立つ
 - Issue のタイトルは `[NPM管理] YYYY年第WW週 パッケージ管理レポート (YYYY-MM-DD)`。日付と週番号は JST で決める
-- `npm ci` は `--ignore-scripts` で実行する。呼ぶ側の lifecycle script を、この workflow の環境で走らせないため
+- `npm ci` は `--ignore-scripts` で実行する。呼ぶ側の lifecycle script を、この action の環境で走らせないため
 - npm workspaces のモノレポでも、ルートで実行すれば全ワークスペースの依存を含む
 
 呼ぶ側の `.github/workflows/npm-weekly-check.yml` の例:
@@ -151,23 +193,49 @@ permissions:
   contents: read
   issues: write
 jobs:
-  npm-weekly-check:
-    uses: nagiyu/nagiyu-workflows/.github/workflows/npm-weekly-check.yml@v0.5.0
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      title: ${{ steps.check.outputs.title }}
+      body: ${{ steps.check.outputs.body }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: check
+        uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check@v0.5.0
+
+  issue:
+    runs-on: ubuntu-latest
+    needs: check
+    if: ${{ needs.check.outputs.title != '' }}
+    permissions:
+      issues: write
+    steps:
+      - uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check-issue@v0.5.0
+        with:
+          title: ${{ needs.check.outputs.title }}
+          body: ${{ needs.check.outputs.body }}
 ```
 
 schedule の workflow は、リポジトリの既定のブランチ (develop) の内容で動く。
 
-Node の版を書いたファイルが `.nvmrc` 以外のときは、`with:` で渡す。
+Node の版を書いたファイルが `.nvmrc` 以外のときは、`npm-weekly-check` に `with:` で渡す。
 
 ```yaml
-    uses: nagiyu/nagiyu-workflows/.github/workflows/npm-weekly-check.yml@v0.5.0
-    with:
-      node-version-file: .node-version
+      - id: check
+        uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check@v0.5.0
+        with:
+          node-version-file: .node-version
 ```
 
 ### 呼ぶ側の前提
 
-- `permissions` に `contents: read` と、Issue を立てるための `issues: write` を与える
+- 調べる job に `contents: read` と、既存の Issue を探すための `issues: read`、Issue を立てる job に `issues: write` を与える
+- 調べる job で、先に呼ぶ側のリポジトリを checkout する
 - リポジトリのルートに `package.json` と `package-lock.json` がある
 - Node の版を書いたファイルがある。既定は `.nvmrc`
 
@@ -214,6 +282,16 @@ Node の版を書いたファイルが `.nvmrc` 以外のときは、`with:` で
 - イメージのビルドのコンテキストは、作業ディレクトリ (呼ぶ側のリポジトリのルート) になる。`dockerfile` もそこからの相対で書く
 - `build-docker-image` と `push-ecr-image` は、ランナーの `aws` と `docker` を使う。AWS の認証情報は、呼ぶ側が先に用意する (`aws-actions/configure-aws-credentials` など)。public ECR のログインには `ecr-public:GetAuthorizationToken` と `sts:GetServiceBearerToken` が要るが、無くてもビルドは続く
 - `get-stack-output` は `cloudformation:DescribeStacks` を使う
+
+## スクリプトの確かめ方
+
+action のスクリプトの単体テストは `test/` にあり、依存なしで動く。
+
+```sh
+node --test test/*.test.mjs
+```
+
+CI (`.github/workflows/ci.yml`) は、単体テストに加えて、`docs-sources` と `npm-weekly-check` を `test/fixtures/` の見本に対して動かす。
 
 ## tag.yml
 

@@ -1,0 +1,5 @@
+---
+sources:
+  - test/fixtures/docs-sources/fail/src/c.ts
+sources_hash: 0000000000000000000000000000000000000000000000000000000000000000
+---

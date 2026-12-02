@@ -1,0 +1,66 @@
+name: NPM Weekly Check
+description: 依存の古さと脆弱性を調べて、Issue のタイトルと本文を作る。前の週の Issue が open のまま残っていれば、重い処理の前にスキップする
+
+inputs:
+  node-version-file:
+    description: Node の版を書いたファイル。リポジトリのルートからの相対パス
+    required: false
+    default: .nvmrc
+
+outputs:
+  should-create:
+    description: Issue を立てるか。前の週の Issue が open のまま残っていれば false
+    value: ${{ steps.find.outputs.should_create }}
+  title:
+    description: Issue のタイトル。スキップしたときは空
+    value: ${{ steps.report.outputs.title }}
+  body:
+    description: Issue の本文 (base64)。npm-weekly-check-issue の body にそのまま渡す。スキップしたときは空
+    value: ${{ steps.report.outputs.body }}
+
+runs:
+  using: composite
+  steps:
+    # 重い処理 (npm ci など) の前に判定する
+    - name: open な Issue を探す
+      id: find
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        # コンテナのジョブでは、run に式で埋め込んだ action_path がランナー側のパスのまま残り、スクリプトが見つからない。
+        # env に渡すとコンテナの中のパスに置き換わるため、env 経由で受け取る
+        NPM_WEEKLY_CHECK_ACTION_PATH: ${{ github.action_path }}
+      run: '"$NPM_WEEKLY_CHECK_ACTION_PATH/find-issue.sh"'
+
+    - uses: actions/setup-node@v7
+      if: ${{ steps.find.outputs.should_create == 'true' }}
+      with:
+        node-version-file: ${{ inputs.node-version-file }}
+        package-manager-cache: false
+
+    # audit と outdated に lifecycle script は要らない。
+    # 呼ぶ側のスクリプトを、この action の環境で走らせないためにも止めておく
+    - name: 依存をインストール
+      if: ${{ steps.find.outputs.should_create == 'true' }}
+      shell: bash
+      run: npm ci --ignore-scripts
+
+    - name: npm audit と npm outdated を実行
+      if: ${{ steps.find.outputs.should_create == 'true' }}
+      shell: bash
+      env:
+        NPM_WEEKLY_CHECK_AUDIT_FILE: ${{ runner.temp }}/npm-weekly-check-audit.json
+        NPM_WEEKLY_CHECK_OUTDATED_FILE: ${{ runner.temp }}/npm-weekly-check-outdated.json
+        NPM_WEEKLY_CHECK_ACTION_PATH: ${{ github.action_path }}
+      run: '"$NPM_WEEKLY_CHECK_ACTION_PATH/collect.sh"'
+
+    - name: Issue のタイトルと本文を作る
+      id: report
+      if: ${{ steps.find.outputs.should_create == 'true' }}
+      shell: bash
+      env:
+        NPM_WEEKLY_CHECK_AUDIT_FILE: ${{ runner.temp }}/npm-weekly-check-audit.json
+        NPM_WEEKLY_CHECK_OUTDATED_FILE: ${{ runner.temp }}/npm-weekly-check-outdated.json
+        NPM_WEEKLY_CHECK_ACTION_PATH: ${{ github.action_path }}
+      run: node "$NPM_WEEKLY_CHECK_ACTION_PATH/main.mjs"
