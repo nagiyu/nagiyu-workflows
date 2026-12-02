@@ -159,26 +159,28 @@ node -e "const c=require('node:crypto'),f=require('node:fs');const h=c.createHas
 
 ## npm-weekly-check (composite action)
 
-呼ぶ側の依存の古さと脆弱性を調べて、呼んだリポジトリに Issue を立てる。
+呼ぶ側のリポジトリの中の npm プロジェクトごとに、依存の古さと脆弱性を調べて、報告することがあれば、呼んだリポジトリに Issue を立てる。
 
 action は 2 つに分かれている。書き込みの権限を、依存を入れて調べる job から切り離すため。
 
 | action | すること |
 |---|---|
-| `npm-weekly-check` | 既存の Issue を探し、無ければ依存を調べて、Issue のタイトルと本文を出力 (`should-create`、`title`、`body`) に返す |
+| `npm-weekly-check` | 既存の Issue を探し、無ければ依存を調べて、Issue のタイトルと本文を出力 (`should-create`、`title`、`body`) に返す。報告することが無ければ、`title` と `body` は空 |
 | `npm-weekly-check-issue` | `npm-weekly-check` の `title` と `body` で、ラベル `claude` を付けた Issue を立てる |
 
 v0.5.0 までは reusable workflow (`.github/workflows/npm-weekly-check.yml`) だった。それより後の版に上げるときは、下の例のとおりに書き換える。
 
+- リポジトリの中の、`package-lock.json` のあるディレクトリ (ルートと `infra/` など) を npm プロジェクトとして、それぞれで調べる。`node_modules` の中は見ない。Issue の件数の表は、プロジェクトごとに列を分ける
 - `npm audit` で脆弱性の件数 (Critical / High / Moderate / Low) と、Critical と High のパッケージ名を集める
 - `npm outdated` で更新できるパッケージの件数と、major 更新のあるパッケージ名を集める。`@nagiyu/*` は別の節に分け、壊れる更新 (メジャーが違う、または 0.x でマイナーが違う) かを添える
-- 毎週 Issue を 1 つ立てる。問題が無い週も立てる。`npm audit` や `npm outdated` の取得に失敗したときも job は失敗にせず、Issue の本文で失敗を知らせる
+- 脆弱性、更新できるパッケージ、`@nagiyu/*` の更新のどれかがあるか、取得に失敗したプロジェクトがある週に、Issue を 1 つ立てる。報告することが無い週と、npm プロジェクトが無いときは立てず、job のサマリーにそう書く
+- `npm audit` や `npm outdated` の取得に失敗したときも job は失敗にせず、Issue の本文で失敗を知らせる
 - 前の週の Issue が open のまま残っていれば、新しく立てずにスキップする。重い処理 (`npm ci` など) の前に判定し、スキップしたときは job のサマリーに既存の Issue の番号を書く
 - Issue にラベル `claude` を付けて、Issue の窓口を呼ぶ。呼ぶ側にラベルが無ければ作る
 - 自分が立てた Issue は、ラベルではなく、`github-actions[bot]` が作った Issue の本文にある隠しマーカーで見分ける。Issue を閉じれば、次の週に新しく立つ
 - Issue のタイトルは `[NPM管理] YYYY年第WW週 パッケージ管理レポート (YYYY-MM-DD)`。日付と週番号は JST で決める
 - `npm ci` は `--ignore-scripts` で実行する。呼ぶ側の lifecycle script を、この action の環境で走らせないため
-- npm workspaces のモノレポでも、ルートで実行すれば全ワークスペースの依存を含む
+- npm workspaces のモノレポでは、ワークスペースは `package-lock.json` を持たず、ルートで実行すれば全ワークスペースの依存を含む
 
 呼ぶ側の `.github/workflows/npm-weekly-check.yml` の例:
 
@@ -236,8 +238,8 @@ Node の版を書いたファイルが `.nvmrc` 以外のときは、`npm-weekly
 
 - 調べる job に `contents: read` と、既存の Issue を探すための `issues: read`、Issue を立てる job に `issues: write` を与える
 - 調べる job で、先に呼ぶ側のリポジトリを checkout する
-- リポジトリのルートに `package.json` と `package-lock.json` がある
-- Node の版を書いたファイルがある。既定は `.nvmrc`
+- 調べたい npm プロジェクトは、それぞれ `package.json` と `package-lock.json` を持つ
+- Node の版を書いたファイルがある。既定は `.nvmrc`。すべてのプロジェクトを、この版で調べる
 
 ## サービスのデプロイの部品 (composite action)
 

@@ -1,9 +1,29 @@
 #!/usr/bin/env bash
-# npm audit と npm outdated の JSON を、集計の前にファイルへ書き出す。
-# 問題が見つかると npm は 0 以外で終わるが、Issue で知らせるのが目的なので失敗にしない。
+# リポジトリの中の npm プロジェクト (package-lock.json のあるディレクトリ) を探し、
+# それぞれで依存を入れて、npm audit と npm outdated の JSON を結果のディレクトリへ書き出す。
+#   $NPM_WEEKLY_CHECK_RESULT_DIR/projects    プロジェクトのディレクトリ (ルートは .) を 1 行に 1 つ
+#   $NPM_WEEKLY_CHECK_RESULT_DIR/<行番号>-audit.json, <行番号>-outdated.json
+# 問題が見つかると npm audit と npm outdated は 0 以外で終わるが、Issue で知らせるのが目的なので失敗にしない。
 # 出力が空や JSON でないときの扱い (取得失敗) は、集計の側 (report.mjs) で決める
-set -uo pipefail
+set -euo pipefail
 
-npm audit --json > "$NPM_WEEKLY_CHECK_AUDIT_FILE" 2>/dev/null || true
-# npm workspaces では依存がルートに hoist されるため、ルートで実行すれば全ワークスペースの依存を含む
-npm outdated --json > "$NPM_WEEKLY_CHECK_OUTDATED_FILE" 2>/dev/null || true
+result_dir=$NPM_WEEKLY_CHECK_RESULT_DIR
+mkdir -p "$result_dir"
+
+# npm workspaces のワークスペースは package-lock.json を持たず、ルートで実行すれば依存を含むので、lockfile で見分ける。
+# 依存を入れる前に探し、node_modules の中は見ない
+find . \( -name node_modules -o -name .git \) -prune -o -type f -name package-lock.json -print \
+  | sed -e 's|/package-lock\.json$||' -e 's|^\./||' \
+  | LC_ALL=C sort > "$result_dir/projects"
+
+n=0
+while IFS= read -r dir; do
+  n=$((n + 1))
+  echo "::group::$dir"
+  # audit と outdated に lifecycle script は要らない。
+  # 呼ぶ側のスクリプトを、この action の環境で走らせないためにも止めておく
+  (cd "$dir" && npm ci --ignore-scripts)
+  (cd "$dir" && npm audit --json > "$result_dir/$n-audit.json" 2>/dev/null) || true
+  (cd "$dir" && npm outdated --json > "$result_dir/$n-outdated.json" 2>/dev/null) || true
+  echo "::endgroup::"
+done < "$result_dir/projects"
