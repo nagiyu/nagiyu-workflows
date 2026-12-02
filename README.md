@@ -20,7 +20,7 @@ permissions:
   id-token: write
 jobs:
   publish:
-    uses: nagiyu/nagiyu-workflows/.github/workflows/npm-publish.yml@v0.5.0
+    uses: nagiyu/nagiyu-workflows/.github/workflows/npm-publish.yml@v0.6.0
     secrets:
       NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 ```
@@ -102,7 +102,7 @@ jobs:
         with:
           persist-credentials: false
       - id: check
-        uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources@v0.5.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources@v0.6.0
 
   comment:
     runs-on: ubuntu-latest
@@ -112,7 +112,7 @@ jobs:
     permissions:
       pull-requests: write
     steps:
-      - uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources-comment@v0.5.0
+      - uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources-comment@v0.6.0
         with:
           body: ${{ needs.check.outputs.body }}
 ```
@@ -121,7 +121,7 @@ jobs:
 
 ```yaml
       - id: check
-        uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources@v0.5.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources@v0.6.0
         with:
           docs-dir: packages/foo/docs
 ```
@@ -206,7 +206,7 @@ jobs:
         with:
           persist-credentials: false
       - id: check
-        uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check@v0.5.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check@v0.6.0
 
   issue:
     runs-on: ubuntu-latest
@@ -215,7 +215,7 @@ jobs:
     permissions:
       issues: write
     steps:
-      - uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check-issue@v0.5.0
+      - uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check-issue@v0.6.0
         with:
           title: ${{ needs.check.outputs.title }}
           body: ${{ needs.check.outputs.body }}
@@ -227,7 +227,7 @@ Node の版を書いたファイルが `.nvmrc` 以外のときは、`npm-weekly
 
 ```yaml
       - id: check
-        uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check@v0.5.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check@v0.6.0
         with:
           node-version-file: .node-version
 ```
@@ -257,13 +257,13 @@ Node の版を書いたファイルが `.nvmrc` 以外のときは、`npm-weekly
 ```yaml
       - name: Get repository URI
         id: ecr
-        uses: nagiyu/nagiyu-workflows/.github/actions/get-stack-output@v0.5.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/get-stack-output@v0.6.0
         with:
           stack-name: my-service-ecr-dev
           output-key: RepositoryUri
 
       - name: Build and push image
-        uses: nagiyu/nagiyu-workflows/.github/actions/push-ecr-image@v0.5.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/push-ecr-image@v0.6.0
         with:
           repository-uri: ${{ steps.ecr.outputs.value }}
           dockerfile: web/Dockerfile
@@ -272,7 +272,7 @@ Node の版を書いたファイルが `.nvmrc` 以外のときは、`npm-weekly
             latest
 
       - name: Health check
-        uses: nagiyu/nagiyu-workflows/.github/actions/health-check@v0.5.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/health-check@v0.6.0
         with:
           base-url: https://example.nagiyu.com
 ```
