@@ -1,0 +1,190 @@
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+import {
+  AUDIT_FAILED,
+  FAILED_CELL,
+  MARKER,
+  MAX_BODY_BYTES,
+  OUTDATED_FAILED,
+  buildBody,
+  buildTitle,
+  jstParts,
+  summarizeAudit,
+  summarizeOutdated,
+  truncateBody,
+} from '../.github/actions/npm-weekly-check/report.mjs';
+
+const json = (value) => JSON.stringify(value);
+
+const EMPTY_AUDIT = summarizeAudit(json({ vulnerabilities: {}, metadata: { vulnerabilities: {} } }));
+const EMPTY_OUTDATED = summarizeOutdated('{}');
+// 金曜 18:17 UTC は、JST では土曜 3:17
+const NOW = new Date('2026-12-04T18:17:00Z');
+
+describe('summarizeAudit', () => {
+  test('件数と、Critical と High のパッケージ名 (ソート済み) を集める', () => {
+    const raw = json({
+      vulnerabilities: {
+        zlib: { severity: 'high' },
+        axios: { severity: 'critical' },
+        ab: { severity: 'high' },
+        lodash: { severity: 'moderate' },
+      },
+      metadata: { vulnerabilities: { low: 2, moderate: 1, high: 2, critical: 1 } },
+    });
+    assert.deepEqual(summarizeAudit(raw), {
+      critical: 1,
+      high: 2,
+      moderate: 1,
+      low: 2,
+      criticalPackages: ['axios'],
+      highPackages: ['ab', 'zlib'],
+    });
+  });
+
+  test('metadata が欠けていれば 0 件とする', () => {
+    assert.deepEqual(summarizeAudit('{}'), {
+      critical: 0,
+      high: 0,
+      moderate: 0,
+      low: 0,
+      criticalPackages: [],
+      highPackages: [],
+    });
+  });
+
+  test('空、JSON でない、npm のエラーなら、0 件と区別して取得失敗にする', () => {
+    for (const raw of ['', '  \n', 'not json', '[]', json({ error: { code: 'ENOLOCK', summary: 'x' } })]) {
+      assert.deepEqual(summarizeAudit(raw), AUDIT_FAILED, raw);
+    }
+  });
+});
+
+describe('summarizeOutdated', () => {
+  test('名前の重複を除いて数え、major 更新を拾う。@nagiyu/* は別に集める', () => {
+    const raw = json({
+      react: { current: '17.0.2', wanted: '17.0.2', latest: '18.3.1' },
+      // 依存元ごとに複数回出る
+      typescript: [
+        { current: '5.4.0', latest: '5.6.0' },
+        { current: '4.9.0', latest: '5.6.0' },
+      ],
+      eslint: { current: '9.1.0', latest: '9.2.0' },
+      // 版が数字で始まらないものは major の判定から外す
+      local: { current: 'git', latest: '2.0.0' },
+      '@nagiyu/common': [
+        { current: '0.2.1', latest: '0.3.0' },
+        { current: '0.2.1', latest: '0.3.0' },
+      ],
+      '@nagiyu/aws': { current: '1.2.0', latest: '1.3.0' },
+      '@nagiyu/major': { current: '1.2.0', latest: '2.0.0' },
+      '@nagiyu/patch': { current: '0.2', latest: '0.2.1' },
+      // 新しくないものと、入っていないものは出さない
+      '@nagiyu/same': { current: '1.2.0', latest: '1.2.0' },
+      '@nagiyu/missing': { latest: '1.2.0' },
+    });
+    assert.deepEqual(summarizeOutdated(raw), {
+      count: 4,
+      majorCount: 2,
+      majorPackages: ['react', 'typescript'],
+      nagiyuCount: 4,
+      nagiyuBreakingCount: 2,
+      nagiyuPackages: [
+        { name: '@nagiyu/aws', current: '1.2.0', latest: '1.3.0', breaking: false },
+        { name: '@nagiyu/common', current: '0.2.1', latest: '0.3.0', breaking: true },
+        { name: '@nagiyu/major', current: '1.2.0', latest: '2.0.0', breaking: true },
+        { name: '@nagiyu/patch', current: '0.2', latest: '0.2.1', breaking: false },
+      ],
+    });
+  });
+
+  test('配列の形 (name / package) も読む', () => {
+    const raw = json([
+      { name: 'a', current: '1.0.0', latest: '2.0.0' },
+      { package: 'b', current: '1.0.0', latest: '1.1.0' },
+    ]);
+    const result = summarizeOutdated(raw);
+    assert.equal(result.count, 2);
+    assert.deepEqual(result.majorPackages, ['a']);
+  });
+
+  test('更新が無ければ 0 件', () => {
+    assert.deepEqual(EMPTY_OUTDATED, {
+      count: 0,
+      majorCount: 0,
+      majorPackages: [],
+      nagiyuCount: 0,
+      nagiyuBreakingCount: 0,
+      nagiyuPackages: [],
+    });
+  });
+
+  test('空、JSON でない、npm のエラーなら、0 件と区別して取得失敗にする', () => {
+    for (const raw of ['', 'not json', json({ error: { code: 'E', summary: 'x' } })]) {
+      assert.deepEqual(summarizeOutdated(raw), OUTDATED_FAILED, raw);
+    }
+  });
+});
+
+describe('jstParts と buildTitle', () => {
+  test('年・週番号・日付を JST で決める', () => {
+    assert.equal(buildTitle(NOW), '[NPM管理] 2026年第48週 パッケージ管理レポート (2026-12-05)');
+    assert.equal(jstParts(NOW).time, '2026-12-05 03:17 JST');
+  });
+
+  test('週番号は date +%U と同じく、日曜日始まりで、最初の日曜日より前は第 00 週', () => {
+    // 2027-01-01 は金曜日、2027-01-03 が最初の日曜日
+    assert.equal(jstParts(new Date('2026-12-31T15:00:00Z')).week, '00');
+    assert.equal(jstParts(new Date('2027-01-02T15:00:00Z')).week, '01');
+    // 2023-01-01 は日曜日
+    assert.equal(jstParts(new Date('2022-12-31T15:00:00Z')).week, '01');
+    assert.equal(jstParts(new Date('2026-12-31T14:59:00Z')).week, '52');
+  });
+});
+
+describe('buildBody', () => {
+  test('問題が無い週も、問題が無いことを書く', () => {
+    const body = buildBody(EMPTY_AUDIT, EMPTY_OUTDATED, NOW);
+    assert.ok(body.startsWith(`${MARKER}\n# 週次npm管理レポート\n`));
+    assert.match(body, /- 検出日時: 2026-12-05 03:17 JST/);
+    assert.match(body, /\| 脆弱性 Critical \| 0 \|/);
+    assert.match(body, /\| 更新可能パッケージ \| 0 \|/);
+    assert.match(body, /✅ Critical \/ High の脆弱性は検出されていません。/);
+    assert.doesNotMatch(body, /## 検出対象/);
+    assert.doesNotMatch(body, /@nagiyu/);
+    assert.ok(body.endsWith('```bash\nnpm audit\nnpm outdated\n```\n'));
+  });
+
+  test('検出したものを、検出対象と @nagiyu/* の節に書く', () => {
+    const audit = { ...EMPTY_AUDIT, critical: 1, high: 1, criticalPackages: ['axios'], highPackages: ['zlib'] };
+    const outdated = {
+      ...EMPTY_OUTDATED,
+      count: 3,
+      majorCount: 1,
+      majorPackages: ['react'],
+      nagiyuPackages: [{ name: '@nagiyu/common', current: '0.2.1', latest: '0.3.0', breaking: true }],
+    };
+    const body = buildBody(audit, outdated, NOW);
+    assert.match(body, /\| 更新可能パッケージ \| 3 \(うち major 更新 1\) \|/);
+    assert.match(body, /## 検出対象\n\n- \*\*Critical\*\*: `axios`\n- \*\*High\*\*: `zlib`\n- \*\*major 更新あり\*\*: `react`\n/);
+    assert.match(body, /## `@nagiyu\/\*` の更新\n\n- `@nagiyu\/common`: 0.2.1 → 0.3.0 \(壊れる更新\)\n/);
+    assert.match(body, /⚠️ Critical \/ High の脆弱性が検出されています。/);
+  });
+
+  test('取得に失敗した項目は、0 ではなく取得失敗と書き、問題なしとは書かない', () => {
+    const body = buildBody(AUDIT_FAILED, OUTDATED_FAILED, NOW);
+    assert.match(body, new RegExp(`\\| 脆弱性 Critical \\| ${FAILED_CELL} \\|`));
+    assert.match(body, new RegExp(`\\| 更新可能パッケージ \\| ${FAILED_CELL} \\|`));
+    assert.match(body, /一部のチェックが実行に失敗しています \(npm audit, npm outdated\)/);
+    assert.doesNotMatch(body, /検出されていません/);
+  });
+});
+
+describe('truncateBody', () => {
+  test('上限を超えたら、文字の途中で切らずに切り詰める', () => {
+    const body = truncateBody('あ'.repeat(MAX_BODY_BYTES));
+    assert.ok(Buffer.byteLength(body, 'utf8') < MAX_BODY_BYTES + 200);
+    assert.ok(!body.includes('�'));
+    assert.match(body, /ここで切り詰めました/);
+  });
+});

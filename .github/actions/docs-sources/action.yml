@@ -1,0 +1,32 @@
+name: Docs Sources
+description: docs が出典のコードに追従しているか (frontmatter の sources と sources_hash) を検査し、問題があれば失敗させる
+
+inputs:
+  docs-dir:
+    description: 検査する docs のディレクトリ。リポジトリのルートからの相対パス
+    required: false
+    default: docs
+
+outputs:
+  result:
+    description: 検査の結果。success か failure
+    value: ${{ steps.check.outputs.result }}
+  body:
+    description: PR のコメントにする本文 (base64)。docs-sources-comment の body にそのまま渡す
+    value: ${{ steps.check.outputs.body }}
+
+runs:
+  using: composite
+  steps:
+    # 依存を足さずランナーの Node で動かすため、setup-node は使わない。
+    # 失敗しても outputs を先に書いてから終了する
+    - name: docs の出典を検査
+      id: check
+      shell: bash
+      env:
+        DOCS_SOURCES_DOCS_DIR: ${{ inputs.docs-dir }}
+        DOCS_SOURCES_BASE_REF: ${{ github.base_ref }}
+        # コンテナのジョブでは、run に式で埋め込んだ action_path がランナー側のパスのまま残り、スクリプトが見つからない。
+        # env に渡すとコンテナの中のパスに置き換わるため、env 経由で受け取る
+        DOCS_SOURCES_ACTION_PATH: ${{ github.action_path }}
+      run: node "$DOCS_SOURCES_ACTION_PATH/main.mjs"
