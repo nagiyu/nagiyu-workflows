@@ -1,5 +1,5 @@
 name: NPM Weekly Check
-description: 依存の古さと脆弱性を調べて、Issue のタイトルと本文を作る。前の週の Issue が open のまま残っていれば、重い処理の前にスキップする
+description: 依存の古さと脆弱性、nagiyu-workflows への参照の古さを調べて、Issue のタイトルと本文を作る。前の週の Issue が open のまま残っていれば、重い処理の前にスキップする
 
 inputs:
   node-version-file:
@@ -46,10 +46,13 @@ runs:
       shell: bash
       run: npm ci --ignore-scripts
 
-    - name: npm audit と npm outdated を実行
+    - name: npm audit と npm outdated を実行し、nagiyu-workflows のタグを取る
       if: ${{ steps.find.outputs.should_create == 'true' }}
       shell: bash
       env:
+        # nagiyu-workflows は公開リポジトリなので、呼ぶ側のトークンのままタグを読める
+        GH_TOKEN: ${{ github.token }}
+        NPM_WEEKLY_CHECK_TAGS_FILE: ${{ runner.temp }}/npm-weekly-check-tags.txt
         NPM_WEEKLY_CHECK_AUDIT_FILE: ${{ runner.temp }}/npm-weekly-check-audit.json
         NPM_WEEKLY_CHECK_OUTDATED_FILE: ${{ runner.temp }}/npm-weekly-check-outdated.json
         NPM_WEEKLY_CHECK_ACTION_PATH: ${{ github.action_path }}
@@ -62,5 +65,6 @@ runs:
       env:
         NPM_WEEKLY_CHECK_AUDIT_FILE: ${{ runner.temp }}/npm-weekly-check-audit.json
         NPM_WEEKLY_CHECK_OUTDATED_FILE: ${{ runner.temp }}/npm-weekly-check-outdated.json
+        NPM_WEEKLY_CHECK_TAGS_FILE: ${{ runner.temp }}/npm-weekly-check-tags.txt
         NPM_WEEKLY_CHECK_ACTION_PATH: ${{ github.action_path }}
       run: node "$NPM_WEEKLY_CHECK_ACTION_PATH/main.mjs"
