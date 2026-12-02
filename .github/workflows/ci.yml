@@ -99,6 +99,9 @@ jobs:
           # 依存の無い見本なので、取得に失敗せず、問題なしになる
           grep -qF '✅ Critical / High の脆弱性は検出されていません。' <<< "$body" \
             || { echo "::error::本文が問題なしになっていない"; printf '%s\n' "$body"; exit 1; }
+          # このリポジトリのワークフローは自分の action を ./ で呼ぶので、タグが取れれば古い参照は 0 件になる
+          grep -qF '| `nagiyu/nagiyu-workflows` の古い参照 | 0 |' <<< "$body" \
+            || { echo "::error::古い参照が 0 件になっていない"; printf '%s\n' "$body"; exit 1; }
 
   node-version:
     name: node-version を見本で動かす
