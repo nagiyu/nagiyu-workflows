@@ -2,7 +2,8 @@ name: npm weekly check (reusable)
 
 # 別のリポジトリから workflow_call で呼ばれ、依存の古さと脆弱性を調べて、呼んだリポジトリに Issue を立てる。
 # 問題が無い週も立てる。前の週の Issue が open のまま残っていれば、重い処理の前にスキップする。
-# ラベルは使わない。Issue の本文に隠しマーカーを入れて、自分が立てた Issue を見分ける。
+# 自分が立てた Issue は、Issue の本文の隠しマーカーで見分ける。ラベルは見分けに使わない。
+# Issue にはラベル claude を付けて、Issue の窓口 (Claude のセッション) を呼ぶ。
 # 手順はインラインで書く。このリポジトリのスクリプトや action を参照すると、版の付け替えのたびに参照の書き換えが要るため。
 # 実行する曜日や時刻 (schedule) は呼ぶ側が決める
 on:
@@ -309,7 +310,7 @@ jobs:
           cat "$RUNNER_TEMP/issue-body.md" >> "$GITHUB_STEP_SUMMARY"
 
   # Issue の作成は調べる job と別にして、書き込み権限を呼ぶ側のコードから切り離す (checkout もしない)。
-  # ラベルと assignee は付けない。重複はマーカーで見分け、担当は人が決める
+  # ラベル claude は、窓口を呼ぶためだけに付ける。重複はマーカーで見分ける。assignee は付けない
   issue:
     name: Issue を立てる
     needs: [find, check]
@@ -327,9 +328,18 @@ jobs:
         run: |
           printf '%s' "$BODY_B64" | base64 -d > "$RUNNER_TEMP/issue-body.md"
 
+          # 呼ぶ側にラベル claude が無ければ作る。同時に作られて既にある (422) ときは、そのまま使う
+          if ! gh api "repos/${GH_REPO}/labels/claude" --silent 2>/dev/null; then
+            if ! out=$(gh api --method POST "repos/${GH_REPO}/labels" -f name=claude 2>&1); then
+              grep -q 'already_exists' <<< "$out" || { echo "$out" >&2; exit 1; }
+            fi
+          fi
+
+          # ラベルは作るときに付ける。後から付けると、付けるまでの間に窓口を呼ばない Issue ができるため
           response=$(gh api --method POST "repos/${GH_REPO}/issues" \
             -f title="$TITLE" \
-            -F body=@"$RUNNER_TEMP/issue-body.md")
+            -F body=@"$RUNNER_TEMP/issue-body.md" \
+            -f 'labels[]=claude')
           number=$(jq -r '.number' <<< "$response")
           url=$(jq -r '.html_url' <<< "$response")
 

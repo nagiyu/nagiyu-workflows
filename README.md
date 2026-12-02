@@ -132,7 +132,8 @@ node -e "const c=require('node:crypto'),f=require('node:fs');const h=c.createHas
 - `npm outdated` で更新できるパッケージの件数と、major 更新のあるパッケージ名を集める。`@nagiyu/*` は別の節に分け、壊れる更新 (メジャーが違う、または 0.x でマイナーが違う) かを添える
 - 毎週 Issue を 1 つ立てる。問題が無い週も立てる。`npm audit` や `npm outdated` の取得に失敗したときも job は失敗にせず、Issue の本文で失敗を知らせる
 - 前の週の Issue が open のまま残っていれば、新しく立てずにスキップする。重い処理 (`npm ci` など) の前に判定し、スキップしたときは job のサマリーに既存の Issue の番号を書く
-- ラベルは使わない。`github-actions[bot]` が作った Issue の本文にある隠しマーカーで見分ける。Issue を閉じれば、次の週に新しく立つ
+- Issue にラベル `claude` を付けて、Issue の窓口を呼ぶ。呼ぶ側にラベルが無ければ作る
+- 自分が立てた Issue は、ラベルではなく、`github-actions[bot]` が作った Issue の本文にある隠しマーカーで見分ける。Issue を閉じれば、次の週に新しく立つ
 - Issue のタイトルは `[NPM管理] YYYY年第WW週 パッケージ管理レポート (YYYY-MM-DD)`。日付と週番号は JST で決める
 - `npm ci` は `--ignore-scripts` で実行する。呼ぶ側の lifecycle script を、この workflow の環境で走らせないため
 - npm workspaces のモノレポでも、ルートで実行すれば全ワークスペースの依存を含む
