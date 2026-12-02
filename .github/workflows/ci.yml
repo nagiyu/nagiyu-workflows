@@ -75,16 +75,19 @@ jobs:
         with:
           persist-credentials: false
 
-      # action は作業ディレクトリ (呼ぶ側のリポジトリのルート) を調べるので、見本をルートに置く
+      # action は作業ディレクトリ (呼ぶ側のリポジトリのルート) の中の npm プロジェクトをすべて調べるので、見本をルートに置き、
+      # test/ (見本の元を含む) は消しておく。見本は、依存の無いルートと、古い依存を持つ infra/ の 2 つのプロジェクトから成る
       - name: 見本をルートに置く
-        run: cp test/fixtures/npm-weekly-check/package.json test/fixtures/npm-weekly-check/package-lock.json test/fixtures/npm-weekly-check/.nvmrc .
+        run: |
+          cp -r test/fixtures/npm-weekly-check/. .
+          rm -rf test
 
-      - name: npm-weekly-check
+      - name: npm-weekly-check (報告あり)
         id: check
         uses: ./.github/actions/npm-weekly-check
 
       # このリポジトリには npm-weekly-check の Issue が無いので、Issue を立てる側に進む
-      - name: 結果を確かめる
+      - name: 報告ありの結果を確かめる
         env:
           SHOULD_CREATE: ${{ steps.check.outputs.should-create }}
           TITLE: ${{ steps.check.outputs.title }}
@@ -96,12 +99,35 @@ jobs:
             || { echo "::error::タイトルの形が違う: $TITLE"; exit 1; }
           body=$(printf '%s' "$BODY" | base64 -d)
           grep -qF '<!-- nagiyu-workflows:npm-weekly-check -->' <<< "$body" || { echo "::error::本文にマーカーが無い"; exit 1; }
-          # 依存の無い見本なので、取得に失敗せず、問題なしになる
+          # ルートと infra/ の両方を調べ、infra/ の古い依存を拾う
+          grep -qF '| 項目 | ルート | `infra` |' <<< "$body" \
+            || { echo "::error::ルートと infra/ の列が無い"; printf '%s\n' "$body"; exit 1; }
+          grep -qF -- '- **major 更新あり**: `is-number`' <<< "$body" \
+            || { echo "::error::infra/ の major 更新を拾っていない"; printf '%s\n' "$body"; exit 1; }
           grep -qF '✅ Critical / High の脆弱性は検出されていません。' <<< "$body" \
-            || { echo "::error::本文が問題なしになっていない"; printf '%s\n' "$body"; exit 1; }
+            || { echo "::error::取得に失敗している"; printf '%s\n' "$body"; exit 1; }
           # このリポジトリのワークフローは自分の action を ./ で呼ぶので、タグが取れれば古い参照は 0 件になる
           grep -qF '| `nagiyu/nagiyu-workflows` の古い参照 | 0 |' <<< "$body" \
             || { echo "::error::古い参照が 0 件になっていない"; printf '%s\n' "$body"; exit 1; }
+
+      # 古い依存を持つ infra/ を除くと、報告することが無くなる (タグが取れ、古い参照も無いことも含めて確かめる)
+      - name: infra/ を除く
+        run: rm -rf infra
+
+      - name: npm-weekly-check (報告なし)
+        id: check-clean
+        uses: ./.github/actions/npm-weekly-check
+
+      - name: 報告なしの結果を確かめる
+        env:
+          SHOULD_CREATE: ${{ steps.check-clean.outputs.should-create }}
+          TITLE: ${{ steps.check-clean.outputs.title }}
+          BODY: ${{ steps.check-clean.outputs.body }}
+        run: |
+          set -euo pipefail
+          [ "$SHOULD_CREATE" = true ] || { echo "::error::should-create が true でない: $SHOULD_CREATE"; exit 1; }
+          [ -z "$TITLE" ] || { echo "::error::報告することが無いのに、タイトルが空でない: $TITLE"; exit 1; }
+          [ -z "$BODY" ] || { echo "::error::報告することが無いのに、本文が空でない"; exit 1; }
 
   node-version:
     name: node-version を見本で動かす

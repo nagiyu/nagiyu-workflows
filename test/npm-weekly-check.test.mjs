@@ -9,6 +9,7 @@ import {
   WORKFLOW_REFS_FAILED,
   buildBody,
   buildTitle,
+  hasFindings,
   jstParts,
   summarizeAudit,
   summarizeOutdated,
@@ -225,13 +226,38 @@ describe('summarizeWorkflowRefs', () => {
   });
 });
 
+const project = (dir, audit = EMPTY_AUDIT, outdated = EMPTY_OUTDATED) => ({ dir, audit, outdated });
+
+describe('hasFindings', () => {
+  test('どのプロジェクトにも何も無ければ false。プロジェクトが無いときも false', () => {
+    assert.equal(hasFindings([project('.'), project('infra')]), false);
+    assert.equal(hasFindings([]), false);
+  });
+
+  test('どれかのプロジェクトに、脆弱性・更新・@nagiyu/* の更新・取得失敗があれば true', () => {
+    assert.equal(hasFindings([project('.'), project('infra', { ...EMPTY_AUDIT, low: 1 })]), true);
+    assert.equal(hasFindings([project('.', EMPTY_AUDIT, { ...EMPTY_OUTDATED, count: 1 })]), true);
+    assert.equal(hasFindings([project('.', EMPTY_AUDIT, { ...EMPTY_OUTDATED, nagiyuCount: 1 })]), true);
+    assert.equal(hasFindings([project('.', AUDIT_FAILED)]), true);
+    assert.equal(hasFindings([project('.', EMPTY_AUDIT, OUTDATED_FAILED)]), true);
+  });
+
+  test('nagiyu-workflows の古い参照があるか、タグを取れなければ、npm プロジェクトが無くても true', () => {
+    const stale = { latest: 'v0.6.0', refs: [{ file: 'a.yml', target: 'x', current: 'v0.5.0', breaking: true }] };
+    assert.equal(hasFindings([], stale), true);
+    assert.equal(hasFindings([], WORKFLOW_REFS_FAILED), true);
+    assert.equal(hasFindings([project('.')], { latest: 'v0.6.0', refs: [] }), false);
+  });
+});
+
 describe('buildBody', () => {
-  test('問題が無い週も、問題が無いことを書く', () => {
-    const body = buildBody(EMPTY_AUDIT, EMPTY_OUTDATED, NOW);
+  test('件数の表は、プロジェクトごとに列を分ける。ルートはルートと書く', () => {
+    const body = buildBody([project('.'), project('infra')], NOW);
     assert.ok(body.startsWith(`${MARKER}\n# 週次npm管理レポート\n`));
     assert.match(body, /- 検出日時: 2026-12-05 03:17 JST/);
-    assert.match(body, /\| 脆弱性 Critical \| 0 \|/);
-    assert.match(body, /\| 更新可能パッケージ \| 0 \|/);
+    assert.match(body, /\| 項目 \| ルート \| `infra` \|\n\|---\|---:\|---:\|\n/);
+    assert.match(body, /\| 脆弱性 Critical \| 0 \| 0 \|/);
+    assert.match(body, /\| 更新可能パッケージ \| 0 \| 0 \|/);
     assert.match(body, /\| `nagiyu\/nagiyu-workflows` の古い参照 \| 0 \|/);
     assert.doesNotMatch(body, /の参照の更新/);
     assert.match(body, /✅ Critical \/ High の脆弱性は検出されていません。/);
@@ -240,23 +266,28 @@ describe('buildBody', () => {
     assert.ok(body.endsWith('```bash\nnpm audit\nnpm outdated\n```\n'));
   });
 
-  test('検出したものを、検出対象と @nagiyu/* の節に書く', () => {
+  test('検出したものを、検出対象と @nagiyu/* の節に、プロジェクトごとの見出しを付けて書く', () => {
     const audit = { ...EMPTY_AUDIT, critical: 1, high: 1, criticalPackages: ['axios'], highPackages: ['zlib'] };
     const outdated = {
       ...EMPTY_OUTDATED,
       count: 3,
       majorCount: 1,
       majorPackages: ['react'],
+      nagiyuCount: 1,
       nagiyuPackages: [{ name: '@nagiyu/common', current: '0.2.1', latest: '0.3.0', breaking: true }],
     };
-    const body = buildBody(audit, outdated, NOW);
-    assert.match(body, /\| 更新可能パッケージ \| 3 \(うち major 更新 1\) \|/);
-    assert.match(body, /## 検出対象\n\n- \*\*Critical\*\*: `axios`\n- \*\*High\*\*: `zlib`\n- \*\*major 更新あり\*\*: `react`\n/);
-    assert.match(body, /## `@nagiyu\/\*` の更新\n\n- `@nagiyu\/common`: 0.2.1 → 0.3.0 \(壊れる更新\)\n/);
+    const body = buildBody([project('.', audit), project('infra', EMPTY_AUDIT, outdated)], NOW);
+    assert.match(body, /\| 更新可能パッケージ \| 0 \| 3 \(うち major 更新 1\) \|/);
+    assert.match(
+      body,
+      /## 検出対象\n\n### ルート\n\n- \*\*Critical\*\*: `axios`\n- \*\*High\*\*: `zlib`\n\n### `infra`\n\n- \*\*major 更新あり\*\*: `react`\n/,
+    );
+    assert.match(body, /## `@nagiyu\/\*` の更新\n\n### `infra`\n\n- `@nagiyu\/common`: 0.2.1 → 0.3.0 \(壊れる更新\)\n/);
+    assert.doesNotMatch(body, /## `@nagiyu\/\*` の更新\n\n### ルート/);
     assert.match(body, /⚠️ Critical \/ High の脆弱性が検出されています。/);
   });
 
-  test('古い nagiyu-workflows の参照を、件数と節に書く', () => {
+  test('古い nagiyu-workflows の参照を、件数と節に書く。npm プロジェクトが無ければ、プロジェクトの表を省く', () => {
     const workflowRefs = {
       latest: 'v0.6.0',
       refs: [
@@ -268,8 +299,9 @@ describe('buildBody', () => {
         },
       ],
     };
-    const body = buildBody(EMPTY_AUDIT, EMPTY_OUTDATED, NOW, workflowRefs);
-    assert.match(body, /\| `nagiyu\/nagiyu-workflows` の古い参照 \| 1 \|/);
+    const body = buildBody([], NOW, workflowRefs);
+    assert.doesNotMatch(body, /脆弱性 Critical/);
+    assert.match(body, /## 検出サマリー\n\n\| 項目 \| 件数 \|\n\|---\|---:\|\n\| `nagiyu\/nagiyu-workflows` の古い参照 \| 1 \|\n/);
     assert.match(
       body,
       /## `nagiyu\/nagiyu-workflows` の参照の更新\n\n- `\.github\/workflows\/publish\.yml`: `\.github\/workflows\/npm-publish\.yml` v0\.5\.0 → v0\.6\.0 \(壊れる更新\)\n/,
@@ -277,17 +309,17 @@ describe('buildBody', () => {
   });
 
   test('タグを取れなければ、古い参照を取得失敗と書き、問題なしとは書かない', () => {
-    const body = buildBody(EMPTY_AUDIT, EMPTY_OUTDATED, NOW, WORKFLOW_REFS_FAILED);
+    const body = buildBody([project('.')], NOW, WORKFLOW_REFS_FAILED);
     assert.match(body, new RegExp(`\\| \`nagiyu/nagiyu-workflows\` の古い参照 \\| ${FAILED_CELL} \\|`));
     assert.match(body, /一部のチェックが実行に失敗しています \(nagiyu\/nagiyu-workflows のタグの取得\)/);
     assert.doesNotMatch(body, /検出されていません/);
   });
 
-  test('取得に失敗した項目は、0 ではなく取得失敗と書き、問題なしとは書かない', () => {
-    const body = buildBody(AUDIT_FAILED, OUTDATED_FAILED, NOW);
-    assert.match(body, new RegExp(`\\| 脆弱性 Critical \\| ${FAILED_CELL} \\|`));
-    assert.match(body, new RegExp(`\\| 更新可能パッケージ \\| ${FAILED_CELL} \\|`));
-    assert.match(body, /一部のチェックが実行に失敗しています \(npm audit, npm outdated\)/);
+  test('取得に失敗した項目は、0 ではなく取得失敗と書き、どのプロジェクトかを添えて、問題なしとは書かない', () => {
+    const body = buildBody([project('.'), project('infra', AUDIT_FAILED, OUTDATED_FAILED)], NOW);
+    assert.match(body, new RegExp(`\\| 脆弱性 Critical \\| 0 \\| ${FAILED_CELL} \\|`));
+    assert.match(body, new RegExp(`\\| 更新可能パッケージ \\| 0 \\| ${FAILED_CELL} \\|`));
+    assert.match(body, /一部のチェックが実行に失敗しています \(npm audit \(`infra`\), npm outdated \(`infra`\)\)/);
     assert.doesNotMatch(body, /検出されていません/);
   });
 });

@@ -289,46 +289,97 @@ function packageList(packages) {
   return packages.map((p) => `\`${p}\``).join(', ');
 }
 
+/** プロジェクトのディレクトリの表記。ルートは「ルート」と書く */
+export function projectLabel(dir) {
+  return dir === '.' ? 'ルート' : `\`${dir}\``;
+}
+
 /**
- * Issue の本文。audit、outdated、workflowRefs は summarizeAudit、summarizeOutdated、summarizeWorkflowRefs の結果
+ * 報告することがあるか。脆弱性・更新可能なパッケージ・@nagiyu/* の更新・nagiyu-workflows の古い参照のどれかがあるか、
+ * 取得に失敗したものがあれば true。
+ * projects は { dir, audit, outdated } の配列 (audit と outdated は summarizeAudit と summarizeOutdated の結果)、
+ * workflowRefs は summarizeWorkflowRefs の結果
  */
-export function buildBody(audit, outdated, now, workflowRefs = { latest: null, refs: [] }) {
-  const auditFailed = Boolean(audit.error);
-  const outdatedFailed = Boolean(outdated.error);
+export function hasFindings(projects, workflowRefs = { latest: null, refs: [] }) {
+  if (workflowRefs.error || (workflowRefs.refs ?? []).length > 0) return true;
+  return projects.some(
+    ({ audit, outdated }) =>
+      Boolean(audit.error) ||
+      Boolean(outdated.error) ||
+      (audit.critical ?? 0) + (audit.high ?? 0) + (audit.moderate ?? 0) + (audit.low ?? 0) > 0 ||
+      (outdated.count ?? 0) > 0 ||
+      (outdated.nagiyuCount ?? 0) > 0,
+  );
+}
+
+/**
+ * Issue の本文。projects は { dir, audit, outdated } の配列で、dir はリポジトリのルートからの相対 (ルートは '.')。
+ * workflowRefs は summarizeWorkflowRefs の結果。
+ * 件数の表はプロジェクトごとに列を分け、検出対象と @nagiyu/* の節はプロジェクトごとに見出しを分ける。
+ * nagiyu-workflows の参照はリポジトリで 1 つなので、別の表と節にする
+ */
+export function buildBody(projects, now, workflowRefs = { latest: null, refs: [] }) {
   const workflowRefsFailed = Boolean(workflowRefs.error);
-  const failedSources = [];
-  if (auditFailed) failedSources.push('npm audit');
-  if (outdatedFailed) failedSources.push('npm outdated');
+  const failedSources = projects.flatMap(({ dir, audit, outdated }) => {
+    const sources = [];
+    if (audit.error) sources.push('npm audit');
+    if (outdated.error) sources.push('npm outdated');
+    return sources.map((source) => `${source} (${projectLabel(dir)})`);
+  });
   if (workflowRefsFailed) failedSources.push(`${WORKFLOWS_REPO} のタグの取得`);
 
   const countCell = (value, failed) => (failed ? FAILED_CELL : String(value));
 
-  const outdatedCell = () => {
-    if (outdatedFailed) return FAILED_CELL;
+  const outdatedCell = (outdated) => {
+    if (outdated.error) return FAILED_CELL;
     const count = outdated.count ?? 0;
     if (count === 0) return '0';
     return `${count} (うち major 更新 ${outdated.majorCount ?? 0})`;
   };
 
-  const detectionSection = () => {
+  const row = (name, cell) => `| ${name} | ${projects.map(cell).join(' | ')} |`;
+  // npm プロジェクトが無くても、参照の古さだけで Issue を立てることがあるので、そのときは表を省く
+  const projectTable = projects.length === 0 ? '' : [
+    `| 項目 | ${projects.map(({ dir }) => projectLabel(dir)).join(' | ')} |`,
+    `|---|${projects.map(() => '---:').join('|')}|`,
+    row('脆弱性 Critical', ({ audit }) => countCell(audit.critical ?? 0, audit.error)),
+    row('脆弱性 High', ({ audit }) => countCell(audit.high ?? 0, audit.error)),
+    row('脆弱性 Moderate', ({ audit }) => countCell(audit.moderate ?? 0, audit.error)),
+    row('脆弱性 Low', ({ audit }) => countCell(audit.low ?? 0, audit.error)),
+    row('更新可能パッケージ', ({ outdated }) => outdatedCell(outdated)),
+  ].join('\n') + '\n\n';
+  const refsTable = [
+    '| 項目 | 件数 |',
+    '|---|---:|',
+    `| \`${WORKFLOWS_REPO}\` の古い参照 | ${countCell((workflowRefs.refs ?? []).length, workflowRefsFailed)} |`,
+  ].join('\n');
+
+  // 中身のあるプロジェクトだけ、プロジェクトごとの見出しを付けて並べる
+  const perProject = (heading, linesOf) => {
+    const parts = projects
+      .map(({ dir, audit, outdated }) => ({ dir, lines: linesOf(audit, outdated) }))
+      .filter(({ lines }) => lines.length > 0)
+      .map(({ dir, lines }) => `### ${projectLabel(dir)}\n\n${lines.join('\n')}\n`);
+    if (parts.length === 0) return '';
+    return `\n## ${heading}\n\n${parts.join('\n')}`;
+  };
+
+  const detectionSection = perProject('検出対象', (audit, outdated) => {
     const lines = [];
     if (audit.criticalPackages?.length) lines.push(`- **Critical**: ${packageList(audit.criticalPackages)}`);
     if (audit.highPackages?.length) lines.push(`- **High**: ${packageList(audit.highPackages)}`);
     if (outdated.majorPackages?.length) lines.push(`- **major 更新あり**: ${packageList(outdated.majorPackages)}`);
-    if (lines.length === 0) return '';
-    return `\n## 検出対象\n\n${lines.join('\n')}\n`;
-  };
+    return lines;
+  });
 
-  // 取得に失敗したときは件数を出せないので節を省き、対応方針の行で失敗を伝える
-  const nagiyuSection = () => {
-    const packages = outdated.nagiyuPackages ?? [];
-    if (outdatedFailed || packages.length === 0) return '';
-    const lines = packages.map((pkg) => {
+  // 取得に失敗したときは件数を出せないので省き、対応方針の行で失敗を伝える
+  const nagiyuSection = perProject('`@nagiyu/*` の更新', (_audit, outdated) => {
+    if (outdated.error) return [];
+    return (outdated.nagiyuPackages ?? []).map((pkg) => {
       const mark = pkg.breaking ? '壊れる更新' : '壊れない更新';
       return `- \`${pkg.name}\`: ${pkg.current} → ${pkg.latest} (${mark})`;
     });
-    return `\n## \`@nagiyu/*\` の更新\n\n${lines.join('\n')}\n`;
-  };
+  });
 
   // 取得に失敗したときは古いかを決められないので節を省き、対応方針の行で失敗を伝える
   const workflowRefsSection = () => {
@@ -349,7 +400,7 @@ export function buildBody(audit, outdated, now, workflowRefs = { latest: null, r
         `⚠️ 一部のチェックが実行に失敗しています (${failedSources.join(', ')})。件数は不完全です。CI ログを確認してください。`,
       );
     }
-    if ((audit.critical ?? 0) > 0 || (audit.high ?? 0) > 0) {
+    if (projects.some(({ audit }) => (audit.critical ?? 0) > 0 || (audit.high ?? 0) > 0)) {
       lines.push('⚠️ Critical / High の脆弱性が検出されています。対応を推奨します。');
     } else if (failedSources.length === 0) {
       lines.push('✅ Critical / High の脆弱性は検出されていません。');
@@ -364,20 +415,13 @@ export function buildBody(audit, outdated, now, workflowRefs = { latest: null, r
 
 ## 検出サマリー
 
-| 項目 | 件数 |
-|---|---:|
-| 脆弱性 Critical | ${countCell(audit.critical ?? 0, auditFailed)} |
-| 脆弱性 High | ${countCell(audit.high ?? 0, auditFailed)} |
-| 脆弱性 Moderate | ${countCell(audit.moderate ?? 0, auditFailed)} |
-| 脆弱性 Low | ${countCell(audit.low ?? 0, auditFailed)} |
-| 更新可能パッケージ | ${outdatedCell()} |
-| \`${WORKFLOWS_REPO}\` の古い参照 | ${countCell((workflowRefs.refs ?? []).length, workflowRefsFailed)} |
-${detectionSection()}${nagiyuSection()}${workflowRefsSection()}
+${projectTable}${refsTable}
+${detectionSection}${nagiyuSection}${workflowRefsSection()}
 ## 対応方針
 
 ${policyLine()}
 
-上記は検出日時点のスナップショットです。**作業時は以下を実行し、その時点の最新情報に基づいて進めてください。**
+上記は検出日時点のスナップショットです。**作業時は、各プロジェクトのディレクトリで以下を実行し、その時点の最新情報に基づいて進めてください。**
 
 \`\`\`bash
 npm audit
