@@ -20,7 +20,7 @@ permissions:
   id-token: write
 jobs:
   publish:
-    uses: nagiyu/nagiyu-workflows/.github/workflows/npm-publish.yml@v0.6.0
+    uses: nagiyu/nagiyu-workflows/.github/workflows/npm-publish.yml@v0.7.0
     secrets:
       NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 ```
@@ -102,7 +102,7 @@ jobs:
         with:
           persist-credentials: false
       - id: check
-        uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources@v0.6.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources@v0.7.0
 
   comment:
     runs-on: ubuntu-latest
@@ -112,7 +112,7 @@ jobs:
     permissions:
       pull-requests: write
     steps:
-      - uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources-comment@v0.6.0
+      - uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources-comment@v0.7.0
         with:
           body: ${{ needs.check.outputs.body }}
 ```
@@ -121,7 +121,7 @@ jobs:
 
 ```yaml
       - id: check
-        uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources@v0.6.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources@v0.7.0
         with:
           docs-dir: packages/foo/docs
 ```
@@ -159,26 +159,29 @@ node -e "const c=require('node:crypto'),f=require('node:fs');const h=c.createHas
 
 ## npm-weekly-check (composite action)
 
-呼ぶ側の依存の古さと脆弱性を調べて、呼んだリポジトリに Issue を立てる。
+呼ぶ側のリポジトリの中の npm プロジェクトごとの依存の古さと脆弱性と、このリポジトリへの参照の古さを調べて、報告することがあれば、呼んだリポジトリに Issue を立てる。
 
 action は 2 つに分かれている。書き込みの権限を、依存を入れて調べる job から切り離すため。
 
 | action | すること |
 |---|---|
-| `npm-weekly-check` | 既存の Issue を探し、無ければ依存を調べて、Issue のタイトルと本文を出力 (`should-create`、`title`、`body`) に返す |
+| `npm-weekly-check` | 既存の Issue を探し、無ければ依存と参照を調べて、Issue のタイトルと本文を出力 (`should-create`、`title`、`body`) に返す。報告することが無ければ、`title` と `body` は空 |
 | `npm-weekly-check-issue` | `npm-weekly-check` の `title` と `body` で、ラベル `claude` を付けた Issue を立てる |
 
 v0.5.0 までは reusable workflow (`.github/workflows/npm-weekly-check.yml`) だった。それより後の版に上げるときは、下の例のとおりに書き換える。
 
+- リポジトリの中の、`package-lock.json` のあるディレクトリ (ルートと `infra/` など) を npm プロジェクトとして、それぞれで調べる。`node_modules` の中は見ない。Issue の件数の表は、プロジェクトごとに列を分ける
 - `npm audit` で脆弱性の件数 (Critical / High / Moderate / Low) と、Critical と High のパッケージ名を集める
 - `npm outdated` で更新できるパッケージの件数と、major 更新のあるパッケージ名を集める。`@nagiyu/*` は別の節に分け、壊れる更新 (メジャーが違う、または 0.x でマイナーが違う) かを添える
-- 毎週 Issue を 1 つ立てる。問題が無い週も立てる。`npm audit` や `npm outdated` の取得に失敗したときも job は失敗にせず、Issue の本文で失敗を知らせる
+- 呼ぶ側の `.github/workflows/` にある、このリポジトリへの `uses:` の参照のうち、このリポジトリの最新のタグより古い `vX.Y.Z` を集める。壊れる更新かを `@nagiyu/*` と同じ決め方で添える。`vX.Y.Z` でない参照 (ブランチや SHA) は数えない
+- 脆弱性、更新できるパッケージ、`@nagiyu/*` の更新、このリポジトリへの古い参照のどれかがあるか、取得に失敗したものがある週に、Issue を 1 つ立てる。報告することが無い週は立てず、job のサマリーにそう書く
+- `npm audit` や `npm outdated`、このリポジトリのタグの取得に失敗したときも job は失敗にせず、Issue の本文で失敗を知らせる
 - 前の週の Issue が open のまま残っていれば、新しく立てずにスキップする。重い処理 (`npm ci` など) の前に判定し、スキップしたときは job のサマリーに既存の Issue の番号を書く
 - Issue にラベル `claude` を付けて、Issue の窓口を呼ぶ。呼ぶ側にラベルが無ければ作る
 - 自分が立てた Issue は、ラベルではなく、`github-actions[bot]` が作った Issue の本文にある隠しマーカーで見分ける。Issue を閉じれば、次の週に新しく立つ
 - Issue のタイトルは `[NPM管理] YYYY年第WW週 パッケージ管理レポート (YYYY-MM-DD)`。日付と週番号は JST で決める
 - `npm ci` は `--ignore-scripts` で実行する。呼ぶ側の lifecycle script を、この action の環境で走らせないため
-- npm workspaces のモノレポでも、ルートで実行すれば全ワークスペースの依存を含む
+- npm workspaces のモノレポでは、ワークスペースは `package-lock.json` を持たず、ルートで実行すれば全ワークスペースの依存を含む
 
 呼ぶ側の `.github/workflows/npm-weekly-check.yml` の例:
 
@@ -206,7 +209,7 @@ jobs:
         with:
           persist-credentials: false
       - id: check
-        uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check@v0.6.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check@v0.7.0
 
   issue:
     runs-on: ubuntu-latest
@@ -215,7 +218,7 @@ jobs:
     permissions:
       issues: write
     steps:
-      - uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check-issue@v0.6.0
+      - uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check-issue@v0.7.0
         with:
           title: ${{ needs.check.outputs.title }}
           body: ${{ needs.check.outputs.body }}
@@ -227,7 +230,7 @@ Node の版を書いたファイルが `.nvmrc` 以外のときは、`npm-weekly
 
 ```yaml
       - id: check
-        uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check@v0.6.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check@v0.7.0
         with:
           node-version-file: .node-version
 ```
@@ -236,8 +239,52 @@ Node の版を書いたファイルが `.nvmrc` 以外のときは、`npm-weekly
 
 - 調べる job に `contents: read` と、既存の Issue を探すための `issues: read`、Issue を立てる job に `issues: write` を与える
 - 調べる job で、先に呼ぶ側のリポジトリを checkout する
-- リポジトリのルートに `package.json` と `package-lock.json` がある
-- Node の版を書いたファイルがある。既定は `.nvmrc`
+- 調べたい npm プロジェクトは、それぞれ `package.json` と `package-lock.json` を持つ
+- Node の版を書いたファイルがある。既定は `.nvmrc`。すべてのプロジェクトを、この版で調べる
+
+## node-version (composite action)
+
+Node のメジャー版が、基準のファイル (`.node-version`)・Dockerfile のベースイメージ・CDK の Lambda のランタイムの指定でそろっているかを検査し、食い違えば失敗する。版はそれぞれ別のファイルに書かれ、片方だけ上げても気づけないため。
+
+`directory` の配下で git に入っているファイルを、次のとおり検査する。
+
+- 基準は `node-version-file` のメジャー版 (`26`、`v26.13.0` などの形)
+- `Dockerfile` という名前のファイルの `FROM` のタグ。読めるのは `node`、`public.ecr.aws/lambda/nodejs`、`mcr.microsoft.com/devcontainers/javascript-node` のイメージ。前のステージを指す `FROM` は見ない
+- Node を持たないイメージに Node を入れ直す Dockerfile は、同じファイルの `ARG NODE_VERSION=<版>` で検査する。この `ARG` が無く、版を読めないイメージの `FROM` は落ちる
+- `.ts`・`.js` などのコード (`.d.ts` を除く) にある `Runtime.NODEJS_26_X` の形と、文字列 `'nodejs26.x'` の形。`Runtime.NODEJS_LATEST` のようにメジャー版を書かない指定は落ちる
+- 検査の対象が 1 つも無ければ落ちる
+
+呼ぶ側の `.github/workflows/node-version.yml` の例:
+
+```yaml
+name: node-version
+on:
+  pull_request:
+    branches: [develop, master]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: nagiyu/nagiyu-workflows/.github/actions/node-version@v0.7.0
+```
+
+基準のファイルが `.node-version` 以外のときや、検査をリポジトリの一部に絞るときは、`with:` で渡す。
+
+```yaml
+      - uses: nagiyu/nagiyu-workflows/.github/actions/node-version@v0.7.0
+        with:
+          node-version-file: .nvmrc
+          directory: infra
+```
+
+### 呼ぶ側の前提
+
+- 先に呼ぶ側のリポジトリを checkout する。`node-version` は setup-node を使わず、ランナーの Node と `git` で動く
 
 ## サービスのデプロイの部品 (composite action)
 
@@ -257,13 +304,13 @@ Node の版を書いたファイルが `.nvmrc` 以外のときは、`npm-weekly
 ```yaml
       - name: Get repository URI
         id: ecr
-        uses: nagiyu/nagiyu-workflows/.github/actions/get-stack-output@v0.6.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/get-stack-output@v0.7.0
         with:
           stack-name: my-service-ecr-dev
           output-key: RepositoryUri
 
       - name: Build and push image
-        uses: nagiyu/nagiyu-workflows/.github/actions/push-ecr-image@v0.6.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/push-ecr-image@v0.7.0
         with:
           repository-uri: ${{ steps.ecr.outputs.value }}
           dockerfile: web/Dockerfile
@@ -272,7 +319,7 @@ Node の版を書いたファイルが `.nvmrc` 以外のときは、`npm-weekly
             latest
 
       - name: Health check
-        uses: nagiyu/nagiyu-workflows/.github/actions/health-check@v0.6.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/health-check@v0.7.0
         with:
           base-url: https://example.nagiyu.com
 ```
@@ -291,7 +338,7 @@ action のスクリプトの単体テストは `test/` にあり、依存なし�
 node --test test/*.test.mjs
 ```
 
-CI (`.github/workflows/ci.yml`) は、単体テストに加えて、`docs-sources` と `npm-weekly-check` を `test/fixtures/` の見本に対して動かす。
+CI (`.github/workflows/ci.yml`) は、単体テストに加えて、`docs-sources`・`npm-weekly-check`・`node-version` を `test/fixtures/` の見本に対して動かす。
 
 ## tag.yml
 
