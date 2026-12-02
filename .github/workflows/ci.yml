@@ -128,3 +128,31 @@ jobs:
           [ "$SHOULD_CREATE" = true ] || { echo "::error::should-create が true でない: $SHOULD_CREATE"; exit 1; }
           [ -z "$TITLE" ] || { echo "::error::報告することが無いのに、タイトルが空でない: $TITLE"; exit 1; }
           [ -z "$BODY" ] || { echo "::error::報告することが無いのに、本文が空でない"; exit 1; }
+
+  node-version:
+    name: node-version を見本で動かす
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: 通るはずの見本
+        uses: ./.github/actions/node-version
+        with:
+          node-version-file: test/fixtures/node-version/pass/.node-version
+          directory: test/fixtures/node-version/pass
+
+      - name: 落ちるはずの見本
+        id: fail
+        continue-on-error: true
+        uses: ./.github/actions/node-version
+        with:
+          node-version-file: test/fixtures/node-version/fail/.node-version
+          directory: test/fixtures/node-version/fail
+
+      - name: 結果を確かめる
+        env:
+          FAIL_OUTCOME: ${{ steps.fail.outcome }}
+        run: |
+          [ "$FAIL_OUTCOME" = failure ] || { echo "::error::落ちるはずの見本で、step が失敗していない: $FAIL_OUTCOME"; exit 1; }

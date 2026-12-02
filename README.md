@@ -242,6 +242,50 @@ Node の版を書いたファイルが `.nvmrc` 以外のときは、`npm-weekly
 - 調べたい npm プロジェクトは、それぞれ `package.json` と `package-lock.json` を持つ
 - Node の版を書いたファイルがある。既定は `.nvmrc`。すべてのプロジェクトを、この版で調べる
 
+## node-version (composite action)
+
+Node のメジャー版が、基準のファイル (`.node-version`)・Dockerfile のベースイメージ・CDK の Lambda のランタイムの指定でそろっているかを検査し、食い違えば失敗する。版はそれぞれ別のファイルに書かれ、片方だけ上げても気づけないため。
+
+`directory` の配下で git に入っているファイルを、次のとおり検査する。
+
+- 基準は `node-version-file` のメジャー版 (`26`、`v26.13.0` などの形)
+- `Dockerfile` という名前のファイルの `FROM` のタグ。読めるのは `node`、`public.ecr.aws/lambda/nodejs`、`mcr.microsoft.com/devcontainers/javascript-node` のイメージ。前のステージを指す `FROM` は見ない
+- Node を持たないイメージに Node を入れ直す Dockerfile は、同じファイルの `ARG NODE_VERSION=<版>` で検査する。この `ARG` が無く、版を読めないイメージの `FROM` は落ちる
+- `.ts`・`.js` などのコード (`.d.ts` を除く) にある `Runtime.NODEJS_26_X` の形と、文字列 `'nodejs26.x'` の形。`Runtime.NODEJS_LATEST` のようにメジャー版を書かない指定は落ちる
+- 検査の対象が 1 つも無ければ落ちる
+
+呼ぶ側の `.github/workflows/node-version.yml` の例:
+
+```yaml
+name: node-version
+on:
+  pull_request:
+    branches: [develop, master]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: nagiyu/nagiyu-workflows/.github/actions/node-version@v0.6.0
+```
+
+基準のファイルが `.node-version` 以外のときや、検査をリポジトリの一部に絞るときは、`with:` で渡す。
+
+```yaml
+      - uses: nagiyu/nagiyu-workflows/.github/actions/node-version@v0.6.0
+        with:
+          node-version-file: .nvmrc
+          directory: infra
+```
+
+### 呼ぶ側の前提
+
+- 先に呼ぶ側のリポジトリを checkout する。`node-version` は setup-node を使わず、ランナーの Node と `git` で動く
+
 ## サービスのデプロイの部品 (composite action)
 
 サービスのデプロイと検査で使う composite action を、`.github/actions/<名前>` に置く。呼ぶ側は、自分のワークフローのステップから、このリポジトリのタグを付けて呼ぶ。スクリプトは action のフォルダにあり、呼んだ版のものが使われる。
@@ -294,7 +338,7 @@ action のスクリプトの単体テストは `test/` にあり、依存なし�
 node --test test/*.test.mjs
 ```
 
-CI (`.github/workflows/ci.yml`) は、単体テストに加えて、`docs-sources` と `npm-weekly-check` を `test/fixtures/` の見本に対して動かす。
+CI (`.github/workflows/ci.yml`) は、単体テストに加えて、`docs-sources`・`npm-weekly-check`・`node-version` を `test/fixtures/` の見本に対して動かす。
 
 ## tag.yml
 
