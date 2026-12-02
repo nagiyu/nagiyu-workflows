@@ -1,0 +1,26 @@
+name: Node Version
+description: Node のメジャー版が、Node の版のファイル・Dockerfile のベースイメージ・Lambda のランタイムの指定でそろっているかを検査し、食い違えば失敗させる
+
+inputs:
+  node-version-file:
+    description: 基準にする Node の版を書いたファイル。リポジトリのルートからの相対パス
+    required: false
+    default: .node-version
+  directory:
+    description: 検査するディレクトリ。リポジトリのルートからの相対パス。この配下の git に入っているファイルを見る
+    required: false
+    default: .
+
+runs:
+  using: composite
+  steps:
+    # 依存を足さずランナーの Node で動かすため、setup-node は使わない
+    - name: Node のメジャー版の一致を検査
+      shell: bash
+      env:
+        NODE_VERSION_FILE: ${{ inputs.node-version-file }}
+        NODE_VERSION_DIRECTORY: ${{ inputs.directory }}
+        # コンテナのジョブでは、run に式で埋め込んだ action_path がランナー側のパスのまま残り、スクリプトが見つからない。
+        # env に渡すとコンテナの中のパスに置き換わるため、env 経由で受け取る
+        NODE_VERSION_ACTION_PATH: ${{ github.action_path }}
+      run: node "$NODE_VERSION_ACTION_PATH/main.mjs"

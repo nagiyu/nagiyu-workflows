@@ -99,3 +99,31 @@ jobs:
           # 依存の無い見本なので、取得に失敗せず、問題なしになる
           grep -qF '✅ Critical / High の脆弱性は検出されていません。' <<< "$body" \
             || { echo "::error::本文が問題なしになっていない"; printf '%s\n' "$body"; exit 1; }
+
+  node-version:
+    name: node-version を見本で動かす
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: 通るはずの見本
+        uses: ./.github/actions/node-version
+        with:
+          node-version-file: test/fixtures/node-version/pass/.node-version
+          directory: test/fixtures/node-version/pass
+
+      - name: 落ちるはずの見本
+        id: fail
+        continue-on-error: true
+        uses: ./.github/actions/node-version
+        with:
+          node-version-file: test/fixtures/node-version/fail/.node-version
+          directory: test/fixtures/node-version/fail
+
+      - name: 結果を確かめる
+        env:
+          FAIL_OUTCOME: ${{ steps.fail.outcome }}
+        run: |
+          [ "$FAIL_OUTCOME" = failure ] || { echo "::error::落ちるはずの見本で、step が失敗していない: $FAIL_OUTCOME"; exit 1; }
