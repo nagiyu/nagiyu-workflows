@@ -1,8 +1,17 @@
-// npm-weekly-check の入口。collect.sh が書き出したプロジェクトごとの npm audit と npm outdated の出力から、
-// Issue のタイトルと本文を作り、GITHUB_OUTPUT と step summary に書く。報告することが無ければ、タイトルと本文を空にする
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+// npm-weekly-check の入口。collect.sh が書き出したプロジェクトごとの npm audit と npm outdated の出力、
+// nagiyu-workflows のタグと、作業ディレクトリの .github/workflows から、Issue のタイトルと本文を作り、GITHUB_OUTPUT と step summary に書く。報告することが無ければ、タイトルと本文を空にする
+import { appendFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { buildBody, buildTitle, hasFindings, projectLabel, summarizeAudit, summarizeOutdated } from './report.mjs';
+import {
+  WORKFLOWS_REPO,
+  buildBody,
+  buildTitle,
+  hasFindings,
+  projectLabel,
+  summarizeAudit,
+  summarizeOutdated,
+  summarizeWorkflowRefs,
+} from './report.mjs';
 
 const resultDir = process.env.NPM_WEEKLY_CHECK_RESULT_DIR;
 const read = (name) => {
@@ -21,16 +30,27 @@ const projects = read('projects')
     return { dir, audit, outdated };
   });
 
+// 呼ぶ側のワークフローは .github/workflows の直下にだけ置ける。フォルダが無ければ参照も無い
+const WORKFLOWS_DIR = '.github/workflows';
+const workflowFiles = existsSync(WORKFLOWS_DIR)
+  ? readdirSync(WORKFLOWS_DIR, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && /\.ya?ml$/.test(entry.name))
+      .map((entry) => `${WORKFLOWS_DIR}/${entry.name}`)
+      .map((path) => ({ path, content: readFileSync(path, 'utf8') }))
+  : [];
+const workflowRefs = summarizeWorkflowRefs(read('tags.txt'), workflowFiles);
+if (workflowRefs.error) console.log(`::warning::${WORKFLOWS_REPO} のタグを取得できませんでした`);
+
 const summary = (text) => {
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, text);
   console.log(text);
 };
 
-if (!hasFindings(projects)) {
+if (!hasFindings(projects, workflowRefs)) {
   const checked = projects.map(({ dir }) => projectLabel(dir)).join(', ');
   summary(
     projects.length === 0
-      ? 'npm プロジェクト (package-lock.json のあるディレクトリ) が見つからないため、Issue を立てません。\n'
+      ? '報告することが無いため、Issue を立てません。npm プロジェクト (package-lock.json のあるディレクトリ) はありませんでした。\n'
       : `報告することが無いため、Issue を立てません。調べたプロジェクト: ${checked}\n`,
   );
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'title=\nbody=\n');
@@ -39,7 +59,7 @@ if (!hasFindings(projects)) {
 
 const now = new Date();
 const title = buildTitle(now);
-const body = buildBody(projects, now);
+const body = buildBody(projects, now, workflowRefs);
 
 // 本文は改行や記号を含むので、base64 にして outputs で渡す
 if (process.env.GITHUB_OUTPUT) {

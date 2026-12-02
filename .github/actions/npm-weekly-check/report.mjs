@@ -17,6 +17,15 @@ export const AUDIT_FAILED = Object.freeze({
   highPackages: [],
 });
 
+// 呼ぶ側のワークフローから、このリポジトリへの参照を探す。版はこのリポジトリのタグ vX.Y.Z で決まる
+export const WORKFLOWS_REPO = 'nagiyu/nagiyu-workflows';
+
+export const WORKFLOW_REFS_FAILED = Object.freeze({
+  error: true,
+  latest: null,
+  refs: [],
+});
+
 export const OUTDATED_FAILED = Object.freeze({
   error: true,
   count: 0,
@@ -192,6 +201,66 @@ export function summarizeOutdated(raw) {
   };
 }
 
+/** タグ vX.Y.Z の [major, minor, patch]。その形でなければ null */
+function parseVersionTag(tag) {
+  const m = /^v([0-9]+)\.([0-9]+)\.([0-9]+)$/.exec(tag);
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const USES_PATTERN = new RegExp(
+  `^\\s*(?:-\\s*)?uses:\\s*["']?${escapeRegExp(WORKFLOWS_REPO)}/([^@\\s"']+)@([^\\s"'#]+)`,
+  'i',
+);
+
+/**
+ * ワークフローのファイル ({ path, content } の配列) から、このリポジトリへの `uses:` の参照を集める。
+ * target は参照先のパス (`.github/actions/npm-weekly-check` など)、ref は `@` の後ろ
+ */
+export function findWorkflowRefs(files) {
+  return files.flatMap(({ path, content }) =>
+    content.split(/\r?\n/).flatMap((line) => {
+      const m = USES_PATTERN.exec(line);
+      return m ? [{ file: path, target: m[1], ref: m[2] }] : [];
+    }),
+  );
+}
+
+/**
+ * このリポジトリのタグの一覧 (1 行に 1 つ) と、呼ぶ側のワークフローのファイルから、最新の版より古い参照を集める。
+ * - 最新の版は、vX.Y.Z の形のタグのうち最大のもの。タグが取れなければ、古い参照が無いことと区別して取得失敗にする
+ * - vX.Y.Z の形でない参照 (ブランチや SHA) は、版を比べられないので数えない
+ * - breaking の決め方は @nagiyu/* と同じ (メジャー差、または 0.x でのマイナー差)
+ */
+export function summarizeWorkflowRefs(rawTags, files) {
+  const versions = (typeof rawTags === 'string' ? rawTags.split(/\r?\n/) : [])
+    .map((tag) => tag.trim())
+    .map((tag) => ({ tag, parts: parseVersionTag(tag) }))
+    .filter(({ parts }) => parts !== null)
+    .sort((a, b) => compareVersions(b.parts, a.parts));
+  if (versions.length === 0) return { ...WORKFLOW_REFS_FAILED };
+  const latest = versions[0];
+
+  const all = findWorkflowRefs(files)
+    .map((ref) => ({ ...ref, parts: parseVersionTag(ref.ref) }))
+    .filter(({ parts }) => parts !== null && compareVersions(latest.parts, parts) > 0)
+    .map(({ file, target, ref, parts }) => ({
+      file,
+      target,
+      current: ref,
+      breaking: latest.parts[0] !== parts[0] || (parts[0] === 0 && latest.parts[1] !== parts[1]),
+    }))
+    .sort(
+      (a, b) =>
+        compareStrings(a.file, b.file) || compareStrings(a.target, b.target) || compareStrings(a.current, b.current),
+    );
+  const refs = all.filter(
+    (r, i) =>
+      i === 0 || r.file !== all[i - 1].file || r.target !== all[i - 1].target || r.current !== all[i - 1].current,
+  );
+  return { latest: latest.tag, refs };
+}
+
 /** JST の日時の各部分。実行時刻 (金曜 18:17 UTC など) は UTC では前日にあたりうるため、JST で決める */
 export function jstParts(date) {
   const jst = new Date(date.getTime() + 9 * 60 * 60 * 1000);
@@ -226,10 +295,13 @@ export function projectLabel(dir) {
 }
 
 /**
- * 報告することがあるか。脆弱性・更新可能なパッケージ・@nagiyu/* の更新のどれかがあるか、取得に失敗したプロジェクトがあれば true。
- * projects は { dir, audit, outdated } の配列 (audit と outdated は summarizeAudit と summarizeOutdated の結果)
+ * 報告することがあるか。脆弱性・更新可能なパッケージ・@nagiyu/* の更新・nagiyu-workflows の古い参照のどれかがあるか、
+ * 取得に失敗したものがあれば true。
+ * projects は { dir, audit, outdated } の配列 (audit と outdated は summarizeAudit と summarizeOutdated の結果)、
+ * workflowRefs は summarizeWorkflowRefs の結果
  */
-export function hasFindings(projects) {
+export function hasFindings(projects, workflowRefs = { latest: null, refs: [] }) {
+  if (workflowRefs.error || (workflowRefs.refs ?? []).length > 0) return true;
   return projects.some(
     ({ audit, outdated }) =>
       Boolean(audit.error) ||
@@ -242,15 +314,19 @@ export function hasFindings(projects) {
 
 /**
  * Issue の本文。projects は { dir, audit, outdated } の配列で、dir はリポジトリのルートからの相対 (ルートは '.')。
- * 件数の表はプロジェクトごとに列を分け、検出対象と @nagiyu/* の節はプロジェクトごとに見出しを分ける
+ * workflowRefs は summarizeWorkflowRefs の結果。
+ * 件数の表はプロジェクトごとに列を分け、検出対象と @nagiyu/* の節はプロジェクトごとに見出しを分ける。
+ * nagiyu-workflows の参照はリポジトリで 1 つなので、別の表と節にする
  */
-export function buildBody(projects, now) {
+export function buildBody(projects, now, workflowRefs = { latest: null, refs: [] }) {
+  const workflowRefsFailed = Boolean(workflowRefs.error);
   const failedSources = projects.flatMap(({ dir, audit, outdated }) => {
     const sources = [];
     if (audit.error) sources.push('npm audit');
     if (outdated.error) sources.push('npm outdated');
     return sources.map((source) => `${source} (${projectLabel(dir)})`);
   });
+  if (workflowRefsFailed) failedSources.push(`${WORKFLOWS_REPO} のタグの取得`);
 
   const countCell = (value, failed) => (failed ? FAILED_CELL : String(value));
 
@@ -262,7 +338,8 @@ export function buildBody(projects, now) {
   };
 
   const row = (name, cell) => `| ${name} | ${projects.map(cell).join(' | ')} |`;
-  const summaryTable = [
+  // npm プロジェクトが無くても、参照の古さだけで Issue を立てることがあるので、そのときは表を省く
+  const projectTable = projects.length === 0 ? '' : [
     `| 項目 | ${projects.map(({ dir }) => projectLabel(dir)).join(' | ')} |`,
     `|---|${projects.map(() => '---:').join('|')}|`,
     row('脆弱性 Critical', ({ audit }) => countCell(audit.critical ?? 0, audit.error)),
@@ -270,6 +347,11 @@ export function buildBody(projects, now) {
     row('脆弱性 Moderate', ({ audit }) => countCell(audit.moderate ?? 0, audit.error)),
     row('脆弱性 Low', ({ audit }) => countCell(audit.low ?? 0, audit.error)),
     row('更新可能パッケージ', ({ outdated }) => outdatedCell(outdated)),
+  ].join('\n') + '\n\n';
+  const refsTable = [
+    '| 項目 | 件数 |',
+    '|---|---:|',
+    `| \`${WORKFLOWS_REPO}\` の古い参照 | ${countCell((workflowRefs.refs ?? []).length, workflowRefsFailed)} |`,
   ].join('\n');
 
   // 中身のあるプロジェクトだけ、プロジェクトごとの見出しを付けて並べる
@@ -299,6 +381,17 @@ export function buildBody(projects, now) {
     });
   });
 
+  // 取得に失敗したときは古いかを決められないので節を省き、対応方針の行で失敗を伝える
+  const workflowRefsSection = () => {
+    const refs = workflowRefs.refs ?? [];
+    if (workflowRefsFailed || refs.length === 0) return '';
+    const lines = refs.map((r) => {
+      const mark = r.breaking ? '壊れる更新' : '壊れない更新';
+      return `- \`${r.file}\`: \`${r.target}\` ${r.current} → ${workflowRefs.latest} (${mark})`;
+    });
+    return `\n## \`${WORKFLOWS_REPO}\` の参照の更新\n\n${lines.join('\n')}\n`;
+  };
+
   // チェックが失敗しているのに「検出されていません」と出すと、取得失敗が健全な状態と区別できなくなる
   const policyLine = () => {
     const lines = [];
@@ -322,8 +415,8 @@ export function buildBody(projects, now) {
 
 ## 検出サマリー
 
-${summaryTable}
-${detectionSection}${nagiyuSection}
+${projectTable}${refsTable}
+${detectionSection}${nagiyuSection}${workflowRefsSection()}
 ## 対応方針
 
 ${policyLine()}

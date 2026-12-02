@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # リポジトリの中の npm プロジェクト (package-lock.json のあるディレクトリ) を探し、
 # それぞれで依存を入れて、npm audit と npm outdated の JSON を結果のディレクトリへ書き出す。
+# nagiyu-workflows のタグの一覧も、リポジトリで 1 つ書き出す。
 #   $NPM_WEEKLY_CHECK_RESULT_DIR/projects    プロジェクトのディレクトリ (ルートは .) を 1 行に 1 つ
 #   $NPM_WEEKLY_CHECK_RESULT_DIR/<行番号>-audit.json, <行番号>-outdated.json
+#   $NPM_WEEKLY_CHECK_RESULT_DIR/tags.txt    nagiyu-workflows のタグを 1 行に 1 つ
 # 問題が見つかると npm audit と npm outdated は 0 以外で終わるが、Issue で知らせるのが目的なので失敗にしない。
 # 出力が空や JSON でないときの扱い (取得失敗) は、集計の側 (report.mjs) で決める
 set -euo pipefail
@@ -27,3 +29,9 @@ while IFS= read -r dir; do
   (cd "$dir" && npm outdated --json > "$result_dir/$n-outdated.json" 2>/dev/null) || true
   echo "::endgroup::"
 done < "$result_dir/projects"
+
+# 呼ぶ側の参照が古いかを決めるため、nagiyu-workflows のタグを 1 行に 1 つ書き出す。
+# 途中で失敗した一覧で最新の版を決めないよう、失敗したら空にする (集計の側で取得失敗になる)
+if ! gh api --paginate "repos/nagiyu/nagiyu-workflows/tags?per_page=100" --jq '.[].name' > "$result_dir/tags.txt" 2>/dev/null; then
+  : > "$result_dir/tags.txt"
+fi

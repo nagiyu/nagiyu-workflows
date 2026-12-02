@@ -1,5 +1,5 @@
 name: NPM Weekly Check
-description: リポジトリの中の npm プロジェクトごとに依存の古さと脆弱性を調べて、Issue のタイトルと本文を作る。前の週の Issue が open のまま残っていれば、重い処理の前にスキップする
+description: リポジトリの中の npm プロジェクトごとの依存の古さと脆弱性と、nagiyu-workflows への参照の古さを調べて、Issue のタイトルと本文を作る。前の週の Issue が open のまま残っていれば、重い処理の前にスキップする
 
 inputs:
   node-version-file:
@@ -39,10 +39,12 @@ runs:
         node-version-file: ${{ inputs.node-version-file }}
         package-manager-cache: false
 
-    - name: プロジェクトごとに依存を入れ、npm audit と npm outdated を実行
+    - name: プロジェクトごとに依存を入れて npm audit と npm outdated を実行し、nagiyu-workflows のタグを取る
       if: ${{ steps.find.outputs.should_create == 'true' }}
       shell: bash
       env:
+        # nagiyu-workflows は公開リポジトリなので、呼ぶ側のトークンのままタグを読める
+        GH_TOKEN: ${{ github.token }}
         NPM_WEEKLY_CHECK_RESULT_DIR: ${{ runner.temp }}/npm-weekly-check
         NPM_WEEKLY_CHECK_ACTION_PATH: ${{ github.action_path }}
       run: '"$NPM_WEEKLY_CHECK_ACTION_PATH/collect.sh"'

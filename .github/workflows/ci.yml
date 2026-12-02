@@ -106,8 +106,11 @@ jobs:
             || { echo "::error::infra/ の major 更新を拾っていない"; printf '%s\n' "$body"; exit 1; }
           grep -qF '✅ Critical / High の脆弱性は検出されていません。' <<< "$body" \
             || { echo "::error::取得に失敗している"; printf '%s\n' "$body"; exit 1; }
+          # このリポジトリのワークフローは自分の action を ./ で呼ぶので、タグが取れれば古い参照は 0 件になる
+          grep -qF '| `nagiyu/nagiyu-workflows` の古い参照 | 0 |' <<< "$body" \
+            || { echo "::error::古い参照が 0 件になっていない"; printf '%s\n' "$body"; exit 1; }
 
-      # 古い依存を持つ infra/ を除くと、報告することが無くなる
+      # 古い依存を持つ infra/ を除くと、報告することが無くなる (タグが取れ、古い参照も無いことも含めて確かめる)
       - name: infra/ を除く
         run: rm -rf infra
 
