@@ -6,7 +6,11 @@ nagiyu の各リポジトリが共通で使う reusable workflow と composite a
 
 ## npm-publish.yml
 
-呼ぶ側リポジトリのルートの `package.json` を対象に、npmjs.com へ publish する。1 パッケージ 1 リポジトリの前提で、input はない。
+呼ぶ側リポジトリの `package.json` を対象に、npmjs.com へ publish する。既定ではルートのパッケージを出す。
+
+| input | 既定 | 意味 |
+|---|---|---|
+| `working-directory` | `.` | 出すパッケージのディレクトリ。呼ぶ側のリポジトリのルートからの相対パスで書く (例: `packages/toolchain`)。`npm ci`・版の確かめ・`npm publish` をすべてこのディレクトリで動かす |
 
 呼ぶ側の `.github/workflows/publish.yml` の例:
 
@@ -29,9 +33,21 @@ jobs:
 
 版は `@vX.Y.Z` のタグで指定する。
 
+ルート以外のディレクトリのパッケージを出すときは、`with:` で指定する。
+
+```yaml
+jobs:
+  publish:
+    uses: nagiyu/nagiyu-workflows/.github/workflows/npm-publish.yml@v0.7.0
+    with:
+      working-directory: packages/toolchain
+    secrets:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+```
+
 ### 振る舞い
 
-- `package.json` の `name@version` が未公開なら `npm publish --access public` する。初回以外はトークンを使わず、trusted publishing で provenance が付く。`NPM_TOKEN` を渡したときも npm CLI はまず OIDC を試し、使えなければトークンを使う
+- `working-directory` の `package.json` の `name@version` が未公開なら `npm publish --access public` する。初回以外はトークンを使わず、trusted publishing で provenance が付く。`NPM_TOKEN` を渡したときも npm CLI はまず OIDC を試し、使えなければトークンを使う
 - 版がプレリリース (`0.2.0-next.0` のように `-` を含む) なら dist-tag `next` に出し、`latest` は動かさない。それ以外は `latest` に出す
 - 公開済みなら何もしない
 - 未公開かどうかを確かめる `npm view` が、E404 以外のエラー (ネットワークなど) で失敗したときは、publish もスキップもせずに job を失敗させる
@@ -41,7 +57,8 @@ jobs:
 - `permissions` に `contents: read` と `id-token: write` を与える。呼ばれる側にも書いてあるが、呼ぶ側でも与えないと OIDC トークンが取れない
 - npmjs.com の Trusted Publisher に、呼ぶ側のリポジトリと、呼ぶ側のワークフローのファイル名 (例の `publish.yml`) を登録する。このリポジトリの `npm-publish.yml` ではない
 - Trusted Publisher の allowed actions に `npm publish` を付ける。付けないと publish が 403 で失敗する
-- `package.json` の `repository.url` が、呼ぶ側のリポジトリと完全に一致していること (例: `git+https://github.com/nagiyu/<リポジトリ名>.git`)。provenance の照合に使われ、食い違うと publish が失敗する
+- `package.json` の `repository.url` が、呼ぶ側のリポジトリと完全に一致していること (例: `git+https://github.com/nagiyu/<リポジトリ名>.git`)。provenance の照合に使われ、食い違うと publish が失敗する。ルート以外のディレクトリのパッケージでも、URL はリポジトリのものを書く
+- `working-directory` で `npm ci` が通ること。そのディレクトリに `package-lock.json` を置くか、ルートの npm workspaces に含める
 - ビルドは `package.json` の lifecycle script (`prepack` など。`npm publish` が実行する) で行う。この workflow はビルドしない
 - Node 26 / npm 11 で動くこと
 

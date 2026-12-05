@@ -1,9 +1,15 @@
 name: npm publish (reusable)
 
-# 別のリポジトリから workflow_call で呼ばれ、呼んだ側のリポジトリのルートにあるパッケージを npmjs.com に出す。
+# 別のリポジトリから workflow_call で呼ばれ、呼んだ側のリポジトリのパッケージ (既定はルート) を npmjs.com に出す。
 # trusted publishing (OIDC) は呼んだ側の workflow のファイル名で照合されるので、Trusted Publisher の登録はそちらで行う
 on:
   workflow_call:
+    inputs:
+      working-directory:
+        description: 出すパッケージのディレクトリ (呼ぶ側のリポジトリのルートからの相対パス)。npm のコマンドはすべてここで動かす
+        type: string
+        required: false
+        default: '.'
     secrets:
       NPM_TOKEN:
         description: 一度も公開していないパッケージの初回 publish にだけ使う一時的なトークン。無ければ trusted publishing (OIDC) で出す
@@ -16,6 +22,10 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    # 値はスクリプトに埋め込まず、run の作業ディレクトリとしてだけ渡す
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
