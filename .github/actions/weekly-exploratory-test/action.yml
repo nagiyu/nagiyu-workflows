@@ -1,0 +1,36 @@
+name: Weekly Exploratory Test
+description: 探索的テストの週次の Issue のタイトルと本文を作る。前の週の Issue が open のまま残っていれば、スキップする
+
+outputs:
+  should-create:
+    description: Issue を立てるか。前の週の Issue が open のまま残っていれば false
+    value: ${{ steps.find.outputs.should_create }}
+  title:
+    description: Issue のタイトル。スキップしたときは空
+    value: ${{ steps.report.outputs.title }}
+  body:
+    description: Issue の本文 (base64)。weekly-exploratory-test-issue の body にそのまま渡す。スキップしたときは空
+    value: ${{ steps.report.outputs.body }}
+
+runs:
+  using: composite
+  steps:
+    - name: open な Issue を探す
+      id: find
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        # コンテナのジョブでは、run に式で埋め込んだ action_path がランナー側のパスのまま残り、スクリプトが見つからない。
+        # env に渡すとコンテナの中のパスに置き換わるため、env 経由で受け取る
+        WEEKLY_EXPLORATORY_TEST_ACTION_PATH: ${{ github.action_path }}
+      run: '"$WEEKLY_EXPLORATORY_TEST_ACTION_PATH/find-issue.sh"'
+
+    - name: Issue のタイトルと本文を作る
+      id: report
+      if: ${{ steps.find.outputs.should_create == 'true' }}
+      shell: bash
+      env:
+        GH_REPO: ${{ github.repository }}
+        WEEKLY_EXPLORATORY_TEST_ACTION_PATH: ${{ github.action_path }}
+      run: node "$WEEKLY_EXPLORATORY_TEST_ACTION_PATH/main.mjs"
