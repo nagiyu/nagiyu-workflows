@@ -1,4 +1,5 @@
-// 探索的テストの週次の Issue のタイトルと本文を作る。本文はサービスに依らず、サービスごとに違うことは呼ぶ側の exploratory-test スキルに持つ
+// 探索的テストの週次の Issue のタイトルと本文を作る。本文はサービスに依らず、サービスごとに違うことは呼ぶ側の exploratory-test スキルに持つ。
+// 起票の基準の正本は nagiyu-platform の exploratory-test スキルなので、本文には書き写さず、スキルを指すだけにする
 
 /** 自分が立てた Issue を見分ける隠しマーカー。find-issue.sh と同じ値にする */
 export const MARKER = '<!-- nagiyu-workflows:weekly-exploratory-test -->';
@@ -37,31 +38,14 @@ export function buildBody(repo, now) {
 
 ## 🎯 この Issue の責務
 
-この Issue で行うのは、探索と、見つかった問題の起票までです。修正は、起票した各 Issue で行います。
+この Issue で行うのは、このリポジトリのサービスの探索と、見つかった問題の起票までです。修正は、起票した各 Issue で行います。
 
-手順は、次の 2 つを読んで進めます。
+進め方と起票の基準は、次の 2 つのスキルに従います。
 
 - このリポジトリの [\`exploratory-test\`](https://github.com/${repo}/blob/HEAD/${SKILL_PATH}) スキル: このサービスの起動の手順と勘所、偽のサーバー
-- nagiyu-platform の [\`exploratory-test\`](${PLATFORM_URL}/${SKILL_PATH}) スキル: 探索的テストの指針
+- nagiyu-platform の [\`exploratory-test\`](${PLATFORM_URL}/${SKILL_PATH}) スキル: 探索的テストの指針、起票の基準、結果の見せ方
 
-1. このリポジトリのサービスをローカルで起動して探索する
-2. 見つかったものごとに、起票するか・既存の Issue に追記するか・見送るかを決める
-3. 起票すると決めたものごとに Issue を起票する (既存の Issue と重なるものは、既存の Issue への追記にする)
-4. 起票した Issue (と追記した Issue) の一覧をこの Issue にコメントで残し、人に見せる。見送ったものは記録しない
-5. この Issue をクローズする
-
-起票の前に、人の承認は取らない。起票した Issue は、人が後で確認する。人に尋ねるのは、判断に悩むものだけにする。
-
----
-
-## 📝 起票の基準
-
-- 対象はバグと、利用者に影響があるもの。リファクタ・テスト・docs・開発環境だけの問題は対象外とする
-- 細かいものも 1 件ずつ起票し、束ねない (束ねると Issue が膨らみ続ける)
-- 同じ原因が複数のサービスにあるものに限り、横断の 1 本にまとめてよい。まとめるか迷うときは、人に聞いて決める
-- Issue には、現象・再現手順・原因 (該当ファイル) を書く。直し方は書かない
-- 仕様が決まっていないために判断できないものは、「決まっていないこと」として書く
-- タイトルとラベルは [Issue の分類](${PLATFORM_URL}/docs/platform/rules/issues-and-prs.md) に従う
+結果を残したら、この Issue をクローズします。
 
 ---
 

@@ -45,6 +45,10 @@ describe('buildBody', () => {
     }
   });
 
+  test('起票の基準を書き写さない (正本は nagiyu-platform のスキル)', () => {
+    assert.equal(body.match(/## 📝|対象外|人に尋ねる|人に聞いて/g), null);
+  });
+
   test('相対リンクを持たない (Issue の本文では解決されない)', () => {
     assert.equal(body.match(/\]\((?!https:\/\/)[^)]*\)/g), null);
   });
