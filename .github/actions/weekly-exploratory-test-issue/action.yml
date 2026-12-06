@@ -1,0 +1,26 @@
+name: Weekly Exploratory Test Issue
+description: weekly-exploratory-test が作ったタイトルと本文で、Issue を立てる。ラベル claude を付けて Issue の窓口を呼ぶ
+
+inputs:
+  title:
+    description: weekly-exploratory-test の出力 title をそのまま渡す
+    required: true
+  body:
+    description: weekly-exploratory-test の出力 body をそのまま渡す
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # ラベル claude は、窓口を呼ぶためだけに付ける。重複はマーカーで見分ける。assignee は付けない
+    - name: Issue を作る
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        WEEKLY_EXPLORATORY_TEST_ISSUE_TITLE: ${{ inputs.title }}
+        WEEKLY_EXPLORATORY_TEST_ISSUE_BODY_B64: ${{ inputs.body }}
+        # コンテナのジョブでは、run に式で埋め込んだ action_path がランナー側のパスのまま残り、スクリプトが見つからない。
+        # env に渡すとコンテナの中のパスに置き換わるため、env 経由で受け取る
+        WEEKLY_EXPLORATORY_TEST_ISSUE_ACTION_PATH: ${{ github.action_path }}
+      run: '"$WEEKLY_EXPLORATORY_TEST_ISSUE_ACTION_PATH/create-issue.sh"'

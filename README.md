@@ -259,6 +259,64 @@ Node の版を書いたファイルが `.nvmrc` 以外のときは、`npm-weekly
 - 調べたい npm プロジェクトは、それぞれ `package.json` と `package-lock.json` を持つ
 - Node の版を書いたファイルがある。既定は `.nvmrc`。すべてのプロジェクトを、この版で調べる
 
+## weekly-exploratory-test (composite action)
+
+探索的テスト (サービスをローカルで起動し、ブラウザで触って不具合を拾う) の Issue を、呼んだリポジトリに週 1 本立てる。本文はサービスに依らないので action の中に持ち、サービスごとに違うこと (起動の手順と勘所、偽のサーバー) は、呼ぶ側の `.claude/skills/exploratory-test/SKILL.md` に持つ。
+
+action は、`npm-weekly-check` と同じく 2 つに分かれている。
+
+| action | すること |
+|---|---|
+| `weekly-exploratory-test` | 既存の Issue を探し、無ければ Issue のタイトルと本文を出力 (`should-create`、`title`、`body`) に返す。スキップしたときは、`title` と `body` は空 |
+| `weekly-exploratory-test-issue` | `weekly-exploratory-test` の `title` と `body` で、ラベル `claude` を付けた Issue を立てる |
+
+- 前の週の Issue が open のまま残っていれば、新しく立てずにスキップし、job のサマリーに既存の Issue の番号を書く
+- 自分が立てた Issue は、`github-actions[bot]` が作った Issue の本文にある隠しマーカーで見分ける。Issue を閉じれば、次の週に新しく立つ
+- Issue にラベル `claude` だけを付けて、Issue の窓口を呼ぶ。呼ぶ側にラベルが無ければ作る
+- Issue のタイトルは `[Exploratory] 探索的テスト (YYYY-MM-DD)`。日付は JST で決める
+- 本文は、呼ぶ側の `exploratory-test` スキルと、nagiyu-platform の `exploratory-test` スキル (指針と起票の基準) に従って進めるよう書く。どちらも絶対 URL で指す。起票の基準は本文に書き写さない。正本は nagiyu-platform のスキルにあり、写すと古くなるため
+
+呼ぶ側の `.github/workflows/weekly-exploratory-test.yml` の例:
+
+```yaml
+name: weekly-exploratory-test
+on:
+  schedule:
+    # 毎週土曜日 3:17 JST (金曜日 18:17 UTC)
+    - cron: '17 18 * * 5'
+  workflow_dispatch:
+permissions:
+  issues: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      issues: read
+    outputs:
+      title: ${{ steps.check.outputs.title }}
+      body: ${{ steps.check.outputs.body }}
+    steps:
+      - id: check
+        uses: nagiyu/nagiyu-workflows/.github/actions/weekly-exploratory-test@v0.7.1
+
+  issue:
+    runs-on: ubuntu-latest
+    needs: check
+    if: ${{ needs.check.outputs.title != '' }}
+    permissions:
+      issues: write
+    steps:
+      - uses: nagiyu/nagiyu-workflows/.github/actions/weekly-exploratory-test-issue@v0.7.1
+        with:
+          title: ${{ needs.check.outputs.title }}
+          body: ${{ needs.check.outputs.body }}
+```
+
+### 呼ぶ側の前提
+
+- 探す job に `issues: read`、Issue を立てる job に `issues: write` を与える。checkout は要らない
+- 探索の手順を、`.claude/skills/exploratory-test/SKILL.md` に置く
+
 ## node-version (composite action)
 
 Node のメジャー版が、基準のファイル (`.node-version`)・Dockerfile のベースイメージ・CDK の Lambda のランタイムの指定でそろっているかを検査し、食い違えば失敗する。版はそれぞれ別のファイルに書かれ、片方だけ上げても気づけないため。
@@ -355,7 +413,7 @@ action のスクリプトの単体テストは `test/` にあり、依存なし�
 node --test test/*.test.mjs
 ```
 
-CI (`.github/workflows/ci.yml`) は、単体テストに加えて、`docs-sources`・`npm-weekly-check`・`node-version` を `test/fixtures/` の見本に対して動かす。
+CI (`.github/workflows/ci.yml`) は、単体テストに加えて、`docs-sources`・`npm-weekly-check`・`node-version` を `test/fixtures/` の見本に対して動かし、`weekly-exploratory-test` をこのリポジトリに対して動かす (Issue は立てない)。
 
 ## tag.yml
 
