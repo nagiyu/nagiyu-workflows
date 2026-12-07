@@ -79,11 +79,12 @@ jobs:
           persist-credentials: false
 
       # action は作業ディレクトリ (呼ぶ側のリポジトリのルート) の中の npm プロジェクトをすべて調べるので、見本をルートに置き、
-      # test/ (見本の元を含む) は消しておく。見本は、依存の無いルートと、古い依存を持つ infra/ の 2 つのプロジェクトから成る
+      # test/ (見本の元を含む) と、このリポジトリ自身の npm プロジェクトである docs-site/ は消しておく。
+      # 見本は、依存の無いルートと、古い依存を持つ infra/ の 2 つのプロジェクトから成る
       - name: 見本をルートに置く
         run: |
           cp -r test/fixtures/npm-weekly-check/. .
-          rm -rf test
+          rm -rf test docs-site
 
       - name: npm-weekly-check (報告あり)
         id: check
