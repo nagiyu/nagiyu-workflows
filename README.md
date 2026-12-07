@@ -4,9 +4,11 @@ nagiyu の各リポジトリが共通で使う reusable workflow と composite a
 
 運用ルール・skill・agent・docs の正本は [nagiyu-platform](https://github.com/nagiyu/nagiyu-platform) にある。
 
+この README は、呼ぶ側の書き方の例と、呼ぶ側の前提を書く。各部品の振る舞いと理由は、`docs/` の文書 (公開先は下の「docs のサイト」) にある。
+
 ## npm-publish.yml
 
-呼ぶ側リポジトリの `package.json` を対象に、npmjs.com へ publish する。既定ではルートのパッケージを出す。
+呼ぶ側リポジトリの `package.json` を対象に、npmjs.com へ publish する。既定ではルートのパッケージを出す。振る舞いと理由は [docs/npm-publish.md](docs/npm-publish.md) にある。
 
 | input | 既定 | 意味 |
 |---|---|---|
@@ -29,7 +31,7 @@ jobs:
       NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 ```
 
-`secrets:` は常にこの形で書いておく。呼ぶ側に `NPM_TOKEN` の secret が無ければ空で渡るので、そのときは trusted publishing (OIDC) で出る。`secrets: inherit` にせず明示で渡すのは、他の secret を渡さないため。
+`secrets:` は常にこの形で書いておく。呼ぶ側に `NPM_TOKEN` の secret が無ければ空で渡るので、そのときは trusted publishing (OIDC) で出る。`secrets: inherit` にはしない。
 
 版は `@vX.Y.Z` のタグで指定する。
 
@@ -44,13 +46,6 @@ jobs:
     secrets:
       NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 ```
-
-### 振る舞い
-
-- `working-directory` の `package.json` の `name@version` が未公開なら `npm publish --access public` する。初回以外はトークンを使わず、trusted publishing で provenance が付く。`NPM_TOKEN` を渡したときも npm CLI はまず OIDC を試し、使えなければトークンを使う
-- 版がプレリリース (`0.2.0-next.0` のように `-` を含む) なら dist-tag `next` に出し、`latest` は動かさない。それ以外は `latest` に出す
-- 公開済みなら何もしない
-- 未公開かどうかを確かめる `npm view` が、E404 以外のエラー (ネットワークなど) で失敗したときは、publish もスキップもせずに job を失敗させる
 
 ### 呼ぶ側の前提
 
@@ -75,29 +70,11 @@ jobs:
 
 ## docs-sources (composite action)
 
-呼ぶ側の docs の配置とリンクと、文書が出典のコードに追従しているかを検査する。文書はコードの写しになりうるため、frontmatter の `sources` に挙げたファイルのハッシュで、文書を書いたときからコードが変わっていないかを確かめる。PR にはコメントを 1 つだけ持ち、毎回書き換える。
+呼ぶ側の docs の配置とリンクと、文書が出典のコードに追従しているかを検査し、結果を PR のコメントに書く。検査することと理由は [docs/docs-sources.md](docs/docs-sources.md) にある。
 
-action は 2 つに分かれている。書き込みの権限を、検査の job から切り離すため。
-
-| action | すること |
-|---|---|
-| `docs-sources` | 作業ディレクトリ (呼ぶ側のリポジトリのルート) の docs を検査し、問題があれば失敗する。失敗しても、出力 `body` (PR のコメントの本文) は返す |
-| `docs-sources-comment` | `docs-sources` の `body` を、PR のコメントとして作るか書き換える。PR 以外のイベントでは何もしない |
+action は、検査する `docs-sources` と、PR にコメントを書く `docs-sources-comment` の 2 つに分かれている。
 
 v0.5.0 までは reusable workflow (`.github/workflows/docs-sources.yml`) だった。それより後の版に上げるときは、下の例のとおりに書き換える。v0.8.0 より後の版に上げるときは、`<docs-dir>/layout.json` を置く (下の「配置の定義」)。
-
-`docs-dir` 配下を再帰的にたどり、すべての `.md` を次のとおり検査する。
-
-- `<docs-dir>/layout.json` が必須。文書は、その `patterns` のどれかに当たる場所に置く
-- 相対リンク (画像を含む) は、リンク先が実在し、`docs-dir` の中にある。`/` で始まるリンクは、リポジトリのルートから解決する。外部の URL、`#` だけのアンカー、コードブロックとコード表記の中は見ない
-- frontmatter が必須。使えるキーは `sources`、`sources_hash`、`unimplemented` だけ
-- `sources` は必須の配列。出典が無い文書は `sources: []` と書く
-- `sources` が空でなければ `sources_hash` が必須。空なら `sources_hash` は書けない
-- `sources` のパスはリポジトリのルートからの相対で、実在するファイルだけを書く。glob (`*?{}`) は書けない
-- `sources_hash` が、今のコードから計算したハッシュと一致する
-- `unimplemented` は `true` のときだけ書ける。PR の向き先が `develop` か `master` のときは `unimplemented: true` もエラーにする
-
-`docs-dir` の外へのリンクを落とすのは、docs だけを公開する先でリンクが壊れないようにするため。docs の外のファイルは、パスをコード表記で書く。`layout.json` の形とハッシュの計算は nagiyu-platform と同じなので、文書をリポジトリ間で移しても値はそのまま通る。
 
 呼ぶ側の `.github/workflows/docs-sources.yml` の例:
 
@@ -202,27 +179,11 @@ node -e "const c=require('node:crypto'),f=require('node:fs');const h=c.createHas
 
 呼ぶ側のリポジトリの中の npm プロジェクトごとの依存の古さと脆弱性と、このリポジトリへの参照の古さを調べて、報告することがあれば、呼んだリポジトリに Issue を立てる。
 
-action は 2 つに分かれている。書き込みの権限を、依存を入れて調べる job から切り離すため。
+調べることと Issue の立て方、理由は [docs/npm-weekly-check.md](docs/npm-weekly-check.md) にある。
 
-| action | すること |
-|---|---|
-| `npm-weekly-check` | 既存の Issue を探し、無ければ依存と参照を調べて、Issue のタイトルと本文を出力 (`should-create`、`title`、`body`) に返す。報告することが無ければ、`title` と `body` は空 |
-| `npm-weekly-check-issue` | `npm-weekly-check` の `title` と `body` で、ラベル `claude` を付けた Issue を立てる |
+action は、調べる `npm-weekly-check` と、Issue を立てる `npm-weekly-check-issue` の 2 つに分かれている。
 
 v0.5.0 までは reusable workflow (`.github/workflows/npm-weekly-check.yml`) だった。それより後の版に上げるときは、下の例のとおりに書き換える。
-
-- リポジトリの中の、`package-lock.json` のあるディレクトリ (ルートと `infra/` など) を npm プロジェクトとして、それぞれで調べる。`node_modules` の中は見ない。Issue の件数の表は、プロジェクトごとに列を分ける
-- `npm audit` で脆弱性の件数 (Critical / High / Moderate / Low) と、Critical と High のパッケージ名を集める
-- `npm outdated` で更新できるパッケージの件数と、major 更新のあるパッケージ名を集める。`@nagiyu/*` は別の節に分け、壊れる更新 (メジャーが違う、または 0.x でマイナーが違う) かを添える
-- 呼ぶ側の `.github/workflows/` にある、このリポジトリへの `uses:` の参照のうち、このリポジトリの最新のタグより古い `vX.Y.Z` を集める。壊れる更新かを `@nagiyu/*` と同じ決め方で添える。`vX.Y.Z` でない参照 (ブランチや SHA) は数えない
-- 脆弱性、更新できるパッケージ、`@nagiyu/*` の更新、このリポジトリへの古い参照のどれかがあるか、取得に失敗したものがある週に、Issue を 1 つ立てる。報告することが無い週は立てず、job のサマリーにそう書く
-- `npm audit` や `npm outdated`、このリポジトリのタグの取得に失敗したときも job は失敗にせず、Issue の本文で失敗を知らせる
-- 前の週の Issue が open のまま残っていれば、新しく立てずにスキップする。重い処理 (`npm ci` など) の前に判定し、スキップしたときは job のサマリーに既存の Issue の番号を書く
-- Issue にラベル `claude` を付けて、Issue の窓口を呼ぶ。呼ぶ側にラベルが無ければ作る
-- 自分が立てた Issue は、ラベルではなく、`github-actions[bot]` が作った Issue の本文にある隠しマーカーで見分ける。Issue を閉じれば、次の週に新しく立つ
-- Issue のタイトルは `[NPM管理] YYYY年第WW週 パッケージ管理レポート (YYYY-MM-DD)`。日付と週番号は JST で決める
-- `npm ci` は `--ignore-scripts` で実行する。呼ぶ側の lifecycle script を、この action の環境で走らせないため
-- npm workspaces のモノレポでは、ワークスペースは `package-lock.json` を持たず、ルートで実行すれば全ワークスペースの依存を含む
 
 呼ぶ側の `.github/workflows/npm-weekly-check.yml` の例:
 
@@ -285,20 +246,9 @@ Node の版を書いたファイルが `.nvmrc` 以外のときは、`npm-weekly
 
 ## weekly-exploratory-test (composite action)
 
-探索的テスト (サービスをローカルで起動し、ブラウザで触って不具合を拾う) の Issue を、呼んだリポジトリに週 1 本立てる。本文はサービスに依らないので action の中に持ち、サービスごとに違うこと (起動の手順と勘所、偽のサーバー) は、呼ぶ側の `.claude/skills/exploratory-test/SKILL.md` に持つ。
+探索的テスト (サービスをローカルで起動し、ブラウザで触って不具合を拾う) の Issue を、呼んだリポジトリに週 1 本立てる。サービスごとに違うこと (起動の手順と勘所、偽のサーバー) は、呼ぶ側の `.claude/skills/exploratory-test/SKILL.md` に持つ。Issue の立て方と理由は [docs/weekly-exploratory-test.md](docs/weekly-exploratory-test.md) にある。
 
-action は、`npm-weekly-check` と同じく 2 つに分かれている。
-
-| action | すること |
-|---|---|
-| `weekly-exploratory-test` | 既存の Issue を探し、無ければ Issue のタイトルと本文を出力 (`should-create`、`title`、`body`) に返す。スキップしたときは、`title` と `body` は空 |
-| `weekly-exploratory-test-issue` | `weekly-exploratory-test` の `title` と `body` で、ラベル `claude` を付けた Issue を立てる |
-
-- 前の週の Issue が open のまま残っていれば、新しく立てずにスキップし、job のサマリーに既存の Issue の番号を書く
-- 自分が立てた Issue は、`github-actions[bot]` が作った Issue の本文にある隠しマーカーで見分ける。Issue を閉じれば、次の週に新しく立つ
-- Issue にラベル `claude` だけを付けて、Issue の窓口を呼ぶ。呼ぶ側にラベルが無ければ作る
-- Issue のタイトルは `[Exploratory] 探索的テスト (YYYY-MM-DD)`。日付は JST で決める
-- 本文は、呼ぶ側の `exploratory-test` スキルと、nagiyu-platform の `exploratory-test` スキル (指針と起票の基準) に従って進めるよう書く。どちらも絶対 URL で指す。起票の基準は本文に書き写さない。正本は nagiyu-platform のスキルにあり、写すと古くなるため
+action は、探す `weekly-exploratory-test` と、Issue を立てる `weekly-exploratory-test-issue` の 2 つに分かれている。
 
 呼ぶ側の `.github/workflows/weekly-exploratory-test.yml` の例:
 
@@ -343,15 +293,7 @@ jobs:
 
 ## node-version (composite action)
 
-Node のメジャー版が、基準のファイル (`.node-version`)・Dockerfile のベースイメージ・CDK の Lambda のランタイムの指定でそろっているかを検査し、食い違えば失敗する。版はそれぞれ別のファイルに書かれ、片方だけ上げても気づけないため。
-
-`directory` の配下で git に入っているファイルを、次のとおり検査する。
-
-- 基準は `node-version-file` のメジャー版 (`26`、`v26.13.0` などの形)
-- `Dockerfile` という名前のファイルの `FROM` のタグ。読めるのは `node`、`public.ecr.aws/lambda/nodejs`、`mcr.microsoft.com/devcontainers/javascript-node` のイメージ。前のステージを指す `FROM` は見ない
-- Node を持たないイメージに Node を入れ直す Dockerfile は、同じファイルの `ARG NODE_VERSION=<版>` で検査する。この `ARG` が無く、版を読めないイメージの `FROM` は落ちる
-- `.ts`・`.js` などのコード (`.d.ts` を除く) にある `Runtime.NODEJS_26_X` の形と、文字列 `'nodejs26.x'` の形。`Runtime.NODEJS_LATEST` のようにメジャー版を書かない指定は落ちる
-- 検査の対象が 1 つも無ければ落ちる
+Node のメジャー版が、基準のファイル (`.node-version`)・Dockerfile のベースイメージ・CDK の Lambda のランタイムの指定でそろっているかを検査し、食い違えば失敗する。検査することと理由は [docs/node-version.md](docs/node-version.md) にある。
 
 呼ぶ側の `.github/workflows/node-version.yml` の例:
 
@@ -387,14 +329,7 @@ jobs:
 
 ## サービスのデプロイの部品 (composite action)
 
-サービスのデプロイと検査で使う composite action を、`.github/actions/<名前>` に置く。呼ぶ側は、自分のワークフローのステップから、このリポジトリのタグを付けて呼ぶ。スクリプトは action のフォルダにあり、呼んだ版のものが使われる。
-
-| action | すること |
-|---|---|
-| `build-docker-image` | public ECR にログインし (失敗したら警告を出して匿名で続ける)、イメージをビルドする。レート制限 (`toomanyrequests`) で失敗したら、60 秒待って 5 回まで再試行する |
-| `push-ecr-image` | private ECR にログインし、`build-docker-image` と同じ手順でビルドして、`tags` のすべてのタグで push する。出力 `image-uri` は 1 つ目のタグのイメージ |
-| `health-check` | `base-url` と `path` (既定 `/api/health`) をつないだ URL が 200 を返すまで再試行する。返らなければ失敗する |
-| `get-stack-output` | CloudFormation のスタックの出力を、出力 `value` に返す。スタックやキーが無く値が取れなければ失敗する |
+サービスのデプロイと検査で使う composite action (`build-docker-image`、`push-ecr-image`、`health-check`、`get-stack-output`) を、`.github/actions/<名前>` に置く。呼ぶ側は、自分のワークフローのステップから、このリポジトリのタグを付けて呼ぶ。それぞれの振る舞いは [docs/deploy-actions.md](docs/deploy-actions.md) にある。
 
 入力と出力は、各フォルダの `action.yml` にある。
 
@@ -450,7 +385,7 @@ CI (`.github/workflows/ci.yml`) は、単体テストに加えて、`docs-source
 
 ## tag.yml
 
-`master` に push されたら、`VERSION` の版でタグ `vX.Y.Z` を付ける。タグが既にあれば何もしない (別のコミットを指していても付け替えない)。
+`master` に push されたら、`VERSION` の版でタグ `vX.Y.Z` を付ける。振る舞いは [docs/tag.md](docs/tag.md) にある。
 
 ## ブランチとリリース
 
