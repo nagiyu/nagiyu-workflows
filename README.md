@@ -24,7 +24,7 @@ permissions:
   id-token: write
 jobs:
   publish:
-    uses: nagiyu/nagiyu-workflows/.github/workflows/npm-publish.yml@v0.8.0
+    uses: nagiyu/nagiyu-workflows/.github/workflows/npm-publish.yml@v0.9.0
     secrets:
       NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 ```
@@ -38,7 +38,7 @@ jobs:
 ```yaml
 jobs:
   publish:
-    uses: nagiyu/nagiyu-workflows/.github/workflows/npm-publish.yml@v0.8.0
+    uses: nagiyu/nagiyu-workflows/.github/workflows/npm-publish.yml@v0.9.0
     with:
       working-directory: packages/toolchain
     secrets:
@@ -121,7 +121,7 @@ jobs:
         with:
           persist-credentials: false
       - id: check
-        uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources@v0.8.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources@v0.9.0
 
   comment:
     runs-on: ubuntu-latest
@@ -131,7 +131,7 @@ jobs:
     permissions:
       pull-requests: write
     steps:
-      - uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources-comment@v0.8.0
+      - uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources-comment@v0.9.0
         with:
           body: ${{ needs.check.outputs.body }}
 ```
@@ -140,7 +140,7 @@ jobs:
 
 ```yaml
       - id: check
-        uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources@v0.8.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources@v0.9.0
         with:
           docs-dir: packages/foo/docs
 ```
@@ -250,7 +250,7 @@ jobs:
         with:
           persist-credentials: false
       - id: check
-        uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check@v0.8.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check@v0.9.0
 
   issue:
     runs-on: ubuntu-latest
@@ -259,7 +259,7 @@ jobs:
     permissions:
       issues: write
     steps:
-      - uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check-issue@v0.8.0
+      - uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check-issue@v0.9.0
         with:
           title: ${{ needs.check.outputs.title }}
           body: ${{ needs.check.outputs.body }}
@@ -271,7 +271,7 @@ Node の版を書いたファイルが `.nvmrc` 以外のときは、`npm-weekly
 
 ```yaml
       - id: check
-        uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check@v0.8.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check@v0.9.0
         with:
           node-version-file: .node-version
 ```
@@ -321,7 +321,7 @@ jobs:
       body: ${{ steps.check.outputs.body }}
     steps:
       - id: check
-        uses: nagiyu/nagiyu-workflows/.github/actions/weekly-exploratory-test@v0.8.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/weekly-exploratory-test@v0.9.0
 
   issue:
     runs-on: ubuntu-latest
@@ -330,7 +330,7 @@ jobs:
     permissions:
       issues: write
     steps:
-      - uses: nagiyu/nagiyu-workflows/.github/actions/weekly-exploratory-test-issue@v0.8.0
+      - uses: nagiyu/nagiyu-workflows/.github/actions/weekly-exploratory-test-issue@v0.9.0
         with:
           title: ${{ needs.check.outputs.title }}
           body: ${{ needs.check.outputs.body }}
@@ -369,13 +369,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: nagiyu/nagiyu-workflows/.github/actions/node-version@v0.8.0
+      - uses: nagiyu/nagiyu-workflows/.github/actions/node-version@v0.9.0
 ```
 
 基準のファイルが `.node-version` 以外のときや、検査をリポジトリの一部に絞るときは、`with:` で渡す。
 
 ```yaml
-      - uses: nagiyu/nagiyu-workflows/.github/actions/node-version@v0.8.0
+      - uses: nagiyu/nagiyu-workflows/.github/actions/node-version@v0.9.0
         with:
           node-version-file: .nvmrc
           directory: infra
@@ -403,13 +403,13 @@ jobs:
 ```yaml
       - name: Get repository URI
         id: ecr
-        uses: nagiyu/nagiyu-workflows/.github/actions/get-stack-output@v0.8.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/get-stack-output@v0.9.0
         with:
           stack-name: my-service-ecr-dev
           output-key: RepositoryUri
 
       - name: Build and push image
-        uses: nagiyu/nagiyu-workflows/.github/actions/push-ecr-image@v0.8.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/push-ecr-image@v0.9.0
         with:
           repository-uri: ${{ steps.ecr.outputs.value }}
           dockerfile: web/Dockerfile
@@ -418,7 +418,7 @@ jobs:
             latest
 
       - name: Health check
-        uses: nagiyu/nagiyu-workflows/.github/actions/health-check@v0.8.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/health-check@v0.9.0
         with:
           base-url: https://example.nagiyu.com
 ```
