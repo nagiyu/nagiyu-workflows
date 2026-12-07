@@ -439,6 +439,15 @@ node --test test/*.test.mjs
 
 CI (`.github/workflows/ci.yml`) は、単体テストに加えて、`docs-sources`・`npm-weekly-check`・`node-version` を `test/fixtures/` の見本に対して動かし、`weekly-exploratory-test` をこのリポジトリに対して動かす (Issue は立てない)。
 
+## docs のサイト
+
+`docs/` の文書を、VitePress のサイト (`docs-site/`) で、このリポジトリの GitHub Pages に公開する。公開先は `https://nagiyu.github.io/nagiyu-workflows/`。サイトの形は、nagiyu-package-template と同じである。
+
+- PR では、`.github/workflows/ci.yml` の `docs-site` ジョブが、サイトの lint・整形・テスト・型・ビルドを確かめる。文書が `docs/layout.json` の配置に当たらないと、ビルドが落ちる
+- PR では、`.github/workflows/docs-sources.yml` が、このリポジトリの docs を `docs-sources` で検査する。呼ぶ側と違い、タグではなく PR の中の action を呼ぶ
+- `develop` への push で、`.github/workflows/docs-pages-deploy.yml` が公開する
+- `docs-site/` は、ルートとは別の npm プロジェクトである。手元で見るときは、`docs-site/` で `npm ci` と `npm run dev` を実行する
+
 ## tag.yml
 
 `master` に push されたら、`VERSION` の版でタグ `vX.Y.Z` を付ける。タグが既にあれば何もしない (別のコミットを指していても付け替えない)。
