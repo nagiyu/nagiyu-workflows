@@ -1,13 +1,15 @@
-// docs が出典のコードに追従しているかを検査する。
+// docs の配置・リンク・出典を検査する。
+// 文書は <docs-dir>/layout.json の patterns に沿った場所に置き、docs の中の相対リンクは docs の中で閉じる。
 // 文書はコードの写しになりうるため、frontmatter の sources に挙げたファイルのハッシュ (sources_hash) が
 // 今のコードと食い違っていないかを確かめ、PR のコメントにする Markdown を作る。
 // 入出力 (環境変数、GITHUB_OUTPUT など) は main.mjs が受け持ち、ここはテストできる関数だけを置く
 
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 export const MARKER = '<!-- nagiyu-workflows:docs-sources -->';
+export const LAYOUT_FILE = 'layout.json';
 const KEYS = ['sources', 'sources_hash', 'unimplemented'];
 // コメントの上限 (65536 文字) に収めるための、本文のバイト数の上限
 export const MAX_BODY_BYTES = 48000;
@@ -33,6 +35,17 @@ export const MESSAGES = {
   SOURCE_MISSING: 'sources のファイルがありません',
   HASH_MISMATCH:
     'sources のコードが、文書を作ったときから変わっています (sources_hash が一致しません)',
+  LAYOUT_MISSING: `${LAYOUT_FILE} がありません (文書を置ける場所を patterns に書いてください)`,
+  LAYOUT_UNREADABLE: (message) => `${LAYOUT_FILE} を JSON として読めません: ${message}`,
+  LAYOUT_PATTERNS: 'patterns は文字列の配列にしてください',
+  LAYOUT_PLACEHOLDERS:
+    'placeholders は、プレースホルダの名前から、リポジトリのルートからの相対パスのディレクトリへの対応にしてください',
+  LAYOUT_TEMPLATE: 'template は <ディレクトリ>/<名前> の形の文字列にしてください',
+  NOT_IN_LAYOUT: `${LAYOUT_FILE} の patterns のどれにも当たりません (patterns に沿った場所に置いてください)`,
+  PLACEHOLDER_DIR_MISSING: (dir, value) =>
+    `配置の ${dir}/${value} に当たるディレクトリがリポジトリにありません`,
+  LINK_OUTSIDE: (docsDir) => `${docsDir} の外へのリンクです (パスはコード表記で書いてください)`,
+  LINK_BROKEN: 'リンク先がありません',
 };
 
 /** CRLF を LF にそろえる。改行コードの違いでハッシュがぶれないようにするため */
@@ -111,6 +124,169 @@ export function listDocFiles(docsRoot) {
   };
   walk(docsRoot);
   return files.sort();
+}
+
+/**
+ * layout.json を読み、形を確かめる。
+ * placeholders と template は、使わないリポジトリでは書かなくてよい。
+ * { layout, problems } を返す。problems があるときは layout は null
+ */
+export function loadLayout(root, docsRoot) {
+  const file = join(docsRoot, LAYOUT_FILE);
+  if (!existsSync(file)) return { layout: null, problems: [{ message: MESSAGES.LAYOUT_MISSING }] };
+  let raw;
+  try {
+    raw = JSON.parse(readFileSync(file, 'utf8'));
+  } catch (error) {
+    return { layout: null, problems: [{ message: MESSAGES.LAYOUT_UNREADABLE(error.message) }] };
+  }
+
+  const problems = [];
+  const { patterns, placeholders = {}, template = null } = raw ?? {};
+  if (!Array.isArray(patterns) || patterns.some((p) => typeof p !== 'string' || p === '')) {
+    problems.push({ message: MESSAGES.LAYOUT_PATTERNS });
+  }
+  if (
+    placeholders === null ||
+    typeof placeholders !== 'object' ||
+    Array.isArray(placeholders) ||
+    Object.values(placeholders).some(
+      (dir) => typeof dir !== 'string' || dir === '' || isOutsideRoot(root, dir),
+    )
+  ) {
+    problems.push({ message: MESSAGES.LAYOUT_PLACEHOLDERS });
+  }
+  if (template !== null && (typeof template !== 'string' || !/^[^/]+(\/[^/]+)*\/[^/]+$/.test(template))) {
+    problems.push({ message: MESSAGES.LAYOUT_TEMPLATE });
+  }
+  if (problems.length > 0) return { layout: null, problems };
+  return { layout: { patterns, placeholders, template }, problems };
+}
+
+/**
+ * patterns のセグメント (`<name>.md` など) を正規表現にする。
+ * プレースホルダは / を含まない 1 文字以上の文字列に当たる
+ */
+function compileSegment(segment) {
+  const names = [];
+  const source = segment
+    .split(/(<[a-z]+>)/)
+    .map((part) => {
+      const placeholder = part.match(/^<([a-z]+)>$/);
+      if (placeholder) {
+        names.push(placeholder[1]);
+        return '([^/]+)';
+      }
+      return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    })
+    .join('');
+  return { regex: new RegExp(`^${source}$`), names };
+}
+
+/**
+ * docs-dir からの相対パスが、配置の patterns のどれかに当たるかを調べる。
+ * placeholders に載っているプレースホルダは、リポジトリのルートに同名のディレクトリがあることも確かめる。
+ * 雛形 (template) は、そのディレクトリが実在しない前提で、配置にだけ当てる。
+ *
+ * @returns { matched, isTemplate, problem }。problem は、当たったがディレクトリが無いときの説明
+ */
+export function matchLayout(root, path, layout) {
+  const parts = path.split('/');
+  const cut = layout.template === null ? -1 : layout.template.lastIndexOf('/');
+  const templateDir = cut === -1 ? null : layout.template.slice(0, cut);
+  const templateName = cut === -1 ? null : layout.template.slice(cut + 1);
+  for (const pattern of layout.patterns) {
+    const compiled = pattern.split('/').map(compileSegment);
+    if (compiled.length !== parts.length) continue;
+    const captured = {};
+    let ok = true;
+    for (let i = 0; i < compiled.length && ok; i++) {
+      const m = parts[i].match(compiled[i].regex);
+      if (!m) ok = false;
+      else compiled[i].names.forEach((name, j) => (captured[name] = m[j + 1]));
+    }
+    if (!ok) continue;
+
+    let isTemplate = false;
+    for (const [name, dir] of Object.entries(layout.placeholders)) {
+      const value = captured[name];
+      if (value === undefined) continue;
+      if (dir === templateDir && value === templateName) {
+        isTemplate = true;
+        continue;
+      }
+      const target = join(root, dir, value);
+      if (!existsSync(target) || !statSync(target).isDirectory()) {
+        return { matched: false, isTemplate: false, problem: MESSAGES.PLACEHOLDER_DIR_MISSING(dir, value) };
+      }
+    }
+    return { matched: true, isTemplate, problem: null };
+  }
+  return { matched: false, isTemplate: false, problem: null };
+}
+
+const MARKDOWN_LINK = /\[[^\]]*\]\(([^)]+)\)/g;
+const FENCE = /^\s*(`{3,}|~{3,})/;
+const INLINE_CODE = /(`+)(?:(?!\1).)+?\1/g;
+const EXTERNAL_PREFIXES = ['http://', 'https://', 'mailto:', 'tel:', 'data:', '#'];
+
+/** コードブロックとコード表記を除く。中の例示をリンクと誤って拾わないため */
+export function stripCode(content) {
+  const lines = [];
+  let fence = null;
+  for (const line of normalizeNewlines(content).split('\n')) {
+    const match = line.match(FENCE);
+    if (fence === null) {
+      if (match) {
+        fence = match[1][0].repeat(match[1].length);
+        continue;
+      }
+      lines.push(line.replace(INLINE_CODE, ''));
+    } else if (match && match[1].startsWith(fence)) {
+      fence = null;
+    }
+  }
+  return lines.join('\n');
+}
+
+/** 文書の中の相対リンク (画像を含む) の行き先を、# と ? を落として列挙する */
+export function extractLinkTargets(content) {
+  const targets = [];
+  for (const [, raw] of stripCode(content).matchAll(MARKDOWN_LINK)) {
+    let target = raw.trim();
+    if (target.startsWith('<') && target.endsWith('>')) target = target.slice(1, -1).trim();
+
+    // タイトル付き ([text](path "title")) は、パスの部分だけを見る
+    const titleIndexes = [target.indexOf(' "'), target.indexOf(" '")].filter((i) => i !== -1);
+    const path = titleIndexes.length > 0 ? target.slice(0, Math.min(...titleIndexes)).trim() : target;
+
+    if (path === '' || EXTERNAL_PREFIXES.some((prefix) => path.startsWith(prefix))) continue;
+    if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(path)) continue;
+
+    const withoutFragment = path.split('#', 1)[0].split('?', 1)[0];
+    if (withoutFragment !== '') targets.push(withoutFragment);
+  }
+  return targets;
+}
+
+/**
+ * 文書のリンクを確かめる。/ で始まるリンクはリポジトリのルートから解決する。
+ * docs-dir の外へのリンクは、docs だけを公開する先で壊れるので落とす
+ */
+export function validateLinks(root, docsRoot, docsDir, file, content) {
+  const problems = [];
+  for (const target of extractLinkTargets(content)) {
+    const resolved = target.startsWith('/')
+      ? resolve(root, target.replace(/^\/+/, ''))
+      : resolve(dirname(file), target);
+    const rel = relative(docsRoot, resolved);
+    if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+      problems.push({ message: MESSAGES.LINK_OUTSIDE(docsDir), value: target });
+    } else if (!existsSync(resolved)) {
+      problems.push({ message: MESSAGES.LINK_BROKEN, value: target });
+    }
+  }
+  return problems;
 }
 
 /** リポジトリのルートの外を指す (絶対パスや .. で抜ける) パスか */
@@ -195,10 +371,10 @@ function logLines(label, problem, current) {
 export function buildReport(docsDir, docCount, results) {
   const failed = results.filter((r) => r.problems.length > 0);
   if (failed.length === 0) {
-    return `${MARKER}\n## docs の出典の検査: 成功\n\n\`${docsDir}\` の文書 ${docCount} 本に、問題はありません。\n`;
+    return `${MARKER}\n## docs の検査: 成功\n\n\`${docsDir}\` の文書 ${docCount} 本に、問題はありません。\n`;
   }
   const count = failed.reduce((sum, r) => sum + r.problems.length, 0);
-  let body = `${MARKER}\n## docs の出典の検査: 失敗\n\n\`${docsDir}\` の文書に ${count} 件の問題があります。\n\n### 問題の一覧\n\n`;
+  let body = `${MARKER}\n## docs の検査: 失敗\n\n\`${docsDir}\` の文書に ${count} 件の問題があります。\n\n### 問題の一覧\n\n`;
   for (const r of failed) {
     body += `- \`${r.label}\`\n`;
     for (const p of r.problems) {
@@ -239,7 +415,7 @@ export function checkDocs({ root, docsDir: rawDocsDir, baseRef = '' }) {
   if (docsDir === '' || isOutsideRoot(root, docsDir)) {
     return {
       ok: false,
-      body: `${MARKER}\n## docs の出典の検査: 失敗\n\n${MESSAGES.INVALID_DOCS_DIR(`\`${rawDocsDir}\``)}\n`,
+      body: `${MARKER}\n## docs の検査: 失敗\n\n${MESSAGES.INVALID_DOCS_DIR(`\`${rawDocsDir}\``)}\n`,
       errors: [MESSAGES.INVALID_DOCS_DIR(rawDocsDir)],
     };
   }
@@ -247,21 +423,40 @@ export function checkDocs({ root, docsDir: rawDocsDir, baseRef = '' }) {
   if (!existsSync(docsRoot) || !statSync(docsRoot).isDirectory()) {
     return {
       ok: false,
-      body: `${MARKER}\n## docs の出典の検査: 失敗\n\n${MESSAGES.DOCS_DIR_MISSING(`\`${docsDir}\``)}\n`,
+      body: `${MARKER}\n## docs の検査: 失敗\n\n${MESSAGES.DOCS_DIR_MISSING(`\`${docsDir}\``)}\n`,
       errors: [MESSAGES.DOCS_DIR_MISSING(docsDir)],
     };
   }
 
+  // layout.json が読めなくても、配置のほかの検査は続ける
+  const { layout, problems: layoutProblems } = loadLayout(root, docsRoot);
+  const results = [{ label: `${docsDir}/${LAYOUT_FILE}`, problems: layoutProblems, current: null }];
+
   const files = listDocFiles(docsRoot);
-  const results = files.map((path) => {
+  for (const path of files) {
     const label = `${docsDir}/${path}`;
-    try {
-      const parsed = parseFrontmatter(readFileSync(join(docsRoot, path), 'utf8'));
-      return { label, ...validateDoc(root, parsed, forbidUnimplemented) };
-    } catch (error) {
-      return { label, problems: [{ message: error.message }], current: null };
+    const file = join(docsRoot, path);
+    const problems = [];
+    let isTemplate = false;
+    if (layout !== null) {
+      const placement = matchLayout(root, path, layout);
+      if (!placement.matched) problems.push({ message: placement.problem ?? MESSAGES.NOT_IN_LAYOUT });
+      isTemplate = placement.isTemplate;
     }
-  });
+    try {
+      const content = readFileSync(file, 'utf8');
+      problems.push(...validateLinks(root, docsRoot, docsDir, file, content));
+      // 雛形の frontmatter は、書き方の見本 (行末の説明や、実在しない sources) なので、出典の検査をしない
+      if (isTemplate) {
+        results.push({ label, problems, current: null });
+        continue;
+      }
+      const result = validateDoc(root, parseFrontmatter(content), forbidUnimplemented);
+      results.push({ label, problems: [...problems, ...result.problems], current: result.current });
+    } catch (error) {
+      results.push({ label, problems: [...problems, { message: error.message }], current: null });
+    }
+  }
 
   const failed = results.filter((r) => r.problems.length > 0);
   const count = failed.reduce((sum, r) => sum + r.problems.length, 0);

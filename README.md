@@ -24,7 +24,7 @@ permissions:
   id-token: write
 jobs:
   publish:
-    uses: nagiyu/nagiyu-workflows/.github/workflows/npm-publish.yml@v0.8.0
+    uses: nagiyu/nagiyu-workflows/.github/workflows/npm-publish.yml@v0.9.0
     secrets:
       NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 ```
@@ -38,7 +38,7 @@ jobs:
 ```yaml
 jobs:
   publish:
-    uses: nagiyu/nagiyu-workflows/.github/workflows/npm-publish.yml@v0.8.0
+    uses: nagiyu/nagiyu-workflows/.github/workflows/npm-publish.yml@v0.9.0
     with:
       working-directory: packages/toolchain
     secrets:
@@ -75,7 +75,7 @@ jobs:
 
 ## docs-sources (composite action)
 
-呼ぶ側の docs が、出典のコードに追従しているかを検査する。文書はコードの写しになりうるため、frontmatter の `sources` に挙げたファイルのハッシュで、文書を書いたときからコードが変わっていないかを確かめる。PR にはコメントを 1 つだけ持ち、毎回書き換える。
+呼ぶ側の docs の配置とリンクと、文書が出典のコードに追従しているかを検査する。文書はコードの写しになりうるため、frontmatter の `sources` に挙げたファイルのハッシュで、文書を書いたときからコードが変わっていないかを確かめる。PR にはコメントを 1 つだけ持ち、毎回書き換える。
 
 action は 2 つに分かれている。書き込みの権限を、検査の job から切り離すため。
 
@@ -84,10 +84,12 @@ action は 2 つに分かれている。書き込みの権限を、検査の job
 | `docs-sources` | 作業ディレクトリ (呼ぶ側のリポジトリのルート) の docs を検査し、問題があれば失敗する。失敗しても、出力 `body` (PR のコメントの本文) は返す |
 | `docs-sources-comment` | `docs-sources` の `body` を、PR のコメントとして作るか書き換える。PR 以外のイベントでは何もしない |
 
-v0.5.0 までは reusable workflow (`.github/workflows/docs-sources.yml`) だった。それより後の版に上げるときは、下の例のとおりに書き換える。
+v0.5.0 までは reusable workflow (`.github/workflows/docs-sources.yml`) だった。それより後の版に上げるときは、下の例のとおりに書き換える。v0.8.0 より後の版に上げるときは、`<docs-dir>/layout.json` を置く (下の「配置の定義」)。
 
 `docs-dir` 配下を再帰的にたどり、すべての `.md` を次のとおり検査する。
 
+- `<docs-dir>/layout.json` が必須。文書は、その `patterns` のどれかに当たる場所に置く
+- 相対リンク (画像を含む) は、リンク先が実在し、`docs-dir` の中にある。`/` で始まるリンクは、リポジトリのルートから解決する。外部の URL、`#` だけのアンカー、コードブロックとコード表記の中は見ない
 - frontmatter が必須。使えるキーは `sources`、`sources_hash`、`unimplemented` だけ
 - `sources` は必須の配列。出典が無い文書は `sources: []` と書く
 - `sources` が空でなければ `sources_hash` が必須。空なら `sources_hash` は書けない
@@ -95,7 +97,7 @@ v0.5.0 までは reusable workflow (`.github/workflows/docs-sources.yml`) だっ
 - `sources_hash` が、今のコードから計算したハッシュと一致する
 - `unimplemented` は `true` のときだけ書ける。PR の向き先が `develop` か `master` のときは `unimplemented: true` もエラーにする
 
-文書の置き場所 (nagiyu-platform の `layout.json`) の検査はしない。ハッシュの計算は nagiyu-platform と同じなので、文書をリポジトリ間で移しても値はそのまま通る。
+`docs-dir` の外へのリンクを落とすのは、docs だけを公開する先でリンクが壊れないようにするため。docs の外のファイルは、パスをコード表記で書く。`layout.json` の形とハッシュの計算は nagiyu-platform と同じなので、文書をリポジトリ間で移しても値はそのまま通る。
 
 呼ぶ側の `.github/workflows/docs-sources.yml` の例:
 
@@ -119,7 +121,7 @@ jobs:
         with:
           persist-credentials: false
       - id: check
-        uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources@v0.8.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources@v0.9.0
 
   comment:
     runs-on: ubuntu-latest
@@ -129,7 +131,7 @@ jobs:
     permissions:
       pull-requests: write
     steps:
-      - uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources-comment@v0.8.0
+      - uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources-comment@v0.9.0
         with:
           body: ${{ needs.check.outputs.body }}
 ```
@@ -138,7 +140,7 @@ jobs:
 
 ```yaml
       - id: check
-        uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources@v0.8.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources@v0.9.0
         with:
           docs-dir: packages/foo/docs
 ```
@@ -150,6 +152,28 @@ jobs:
 - 検査の job に `contents: read`、コメントの job に `pull-requests: write` を与える
 - 検査の job で、先に呼ぶ側のリポジトリを checkout する。`docs-sources` は setup-node を使わず、ランナーの Node で動く
 - fork からの PR ではトークンが読み取り専用になり、コメントは書けない。コメントの失敗では検査の結果を変えないので、検査そのものは通る
+
+### 配置の定義 (layout.json)
+
+`<docs-dir>/layout.json` に、文書を置ける場所を `docs-dir` からの相対パスのパターンで並べる。
+
+```json
+{
+  "patterns": [
+    "README.md",
+    "requirements/<name>.md",
+    "specs/<name>.md"
+  ]
+}
+```
+
+| キー | 必須 | 意味 |
+|---|---|---|
+| `patterns` | ○ | 文書を置ける場所。`<name>` のような `<小文字>` は、`/` を含まない 1 文字以上に当たる。それ以外の文字は、そのまま当てる |
+| `placeholders` | | プレースホルダの名前から、リポジトリのルートからの相対パスのディレクトリへの対応。`{"service": "services"}` なら、`<service>` に当たった名前のディレクトリが `services/` の下に無い文書を落とす |
+| `template` | | 雛形の場所 (`services/_template` など)。`placeholders` のディレクトリにこの名前が無くても落とさない。雛形の文書は、配置とリンクだけを検査し、frontmatter は書き方の見本として検査しない |
+
+ほかのキー (`labels` など) は、検査では読まない。
 
 ### 文書の frontmatter
 
@@ -226,7 +250,7 @@ jobs:
         with:
           persist-credentials: false
       - id: check
-        uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check@v0.8.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check@v0.9.0
 
   issue:
     runs-on: ubuntu-latest
@@ -235,7 +259,7 @@ jobs:
     permissions:
       issues: write
     steps:
-      - uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check-issue@v0.8.0
+      - uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check-issue@v0.9.0
         with:
           title: ${{ needs.check.outputs.title }}
           body: ${{ needs.check.outputs.body }}
@@ -247,7 +271,7 @@ Node の版を書いたファイルが `.nvmrc` 以外のときは、`npm-weekly
 
 ```yaml
       - id: check
-        uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check@v0.8.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check@v0.9.0
         with:
           node-version-file: .node-version
 ```
@@ -297,7 +321,7 @@ jobs:
       body: ${{ steps.check.outputs.body }}
     steps:
       - id: check
-        uses: nagiyu/nagiyu-workflows/.github/actions/weekly-exploratory-test@v0.8.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/weekly-exploratory-test@v0.9.0
 
   issue:
     runs-on: ubuntu-latest
@@ -306,7 +330,7 @@ jobs:
     permissions:
       issues: write
     steps:
-      - uses: nagiyu/nagiyu-workflows/.github/actions/weekly-exploratory-test-issue@v0.8.0
+      - uses: nagiyu/nagiyu-workflows/.github/actions/weekly-exploratory-test-issue@v0.9.0
         with:
           title: ${{ needs.check.outputs.title }}
           body: ${{ needs.check.outputs.body }}
@@ -345,13 +369,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: nagiyu/nagiyu-workflows/.github/actions/node-version@v0.8.0
+      - uses: nagiyu/nagiyu-workflows/.github/actions/node-version@v0.9.0
 ```
 
 基準のファイルが `.node-version` 以外のときや、検査をリポジトリの一部に絞るときは、`with:` で渡す。
 
 ```yaml
-      - uses: nagiyu/nagiyu-workflows/.github/actions/node-version@v0.8.0
+      - uses: nagiyu/nagiyu-workflows/.github/actions/node-version@v0.9.0
         with:
           node-version-file: .nvmrc
           directory: infra
@@ -379,13 +403,13 @@ jobs:
 ```yaml
       - name: Get repository URI
         id: ecr
-        uses: nagiyu/nagiyu-workflows/.github/actions/get-stack-output@v0.8.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/get-stack-output@v0.9.0
         with:
           stack-name: my-service-ecr-dev
           output-key: RepositoryUri
 
       - name: Build and push image
-        uses: nagiyu/nagiyu-workflows/.github/actions/push-ecr-image@v0.8.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/push-ecr-image@v0.9.0
         with:
           repository-uri: ${{ steps.ecr.outputs.value }}
           dockerfile: web/Dockerfile
@@ -394,7 +418,7 @@ jobs:
             latest
 
       - name: Health check
-        uses: nagiyu/nagiyu-workflows/.github/actions/health-check@v0.8.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/health-check@v0.9.0
         with:
           base-url: https://example.nagiyu.com
 ```

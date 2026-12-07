@@ -1,5 +1,5 @@
 name: Docs Sources
-description: docs が出典のコードに追従しているか (frontmatter の sources と sources_hash) を検査し、問題があれば失敗させる
+description: docs の配置 (layout.json)、相対リンク、出典のコードへの追従 (frontmatter の sources と sources_hash) を検査し、問題があれば失敗させる
 
 inputs:
   docs-dir:
@@ -20,7 +20,7 @@ runs:
   steps:
     # 依存を足さずランナーの Node で動かすため、setup-node は使わない。
     # 失敗しても outputs を先に書いてから終了する
-    - name: docs の出典を検査
+    - name: docs を検査
       id: check
       shell: bash
       env:
