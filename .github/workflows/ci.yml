@@ -61,7 +61,9 @@ jobs:
           [ "$FAIL_RESULT" = failure ] || { echo "::error::落ちるはずの見本の result が failure でない: $FAIL_RESULT"; exit 1; }
           body=$(printf '%s' "$FAIL_BODY" | base64 -d)
           grep -qF '<!-- nagiyu-workflows:docs-sources -->' <<< "$body" || { echo "::error::本文にマーカーが無い"; exit 1; }
-          grep -qF '## docs の出典の検査: 失敗' <<< "$body" || { echo "::error::本文が失敗になっていない"; exit 1; }
+          grep -qF '## docs の検査: 失敗' <<< "$body" || { echo "::error::本文が失敗になっていない"; exit 1; }
+          grep -qF 'misplaced/doc.md' <<< "$body" || { echo "::error::配置の問題を拾っていない"; exit 1; }
+          grep -qF 'リンク先がありません: `missing.md`' <<< "$body" || { echo "::error::リンクの問題を拾っていない"; exit 1; }
 
   npm-weekly-check:
     name: npm-weekly-check を見本で動かす
