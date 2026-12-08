@@ -1,7 +1,8 @@
 name: ci
 
 # 配っている composite action のスクリプトを、このリポジトリで確かめる。
-# 単体テストと、action を見本のファイルに対して実際に動かすことの 2 つで見る
+# 単体テストと、action を見本のファイルに対して実際に動かすことの 2 つで見る。
+# あわせて、docs のサイト (docs-site/) を確かめる
 on:
   pull_request:
     branches: [develop, master]
@@ -78,11 +79,12 @@ jobs:
           persist-credentials: false
 
       # action は作業ディレクトリ (呼ぶ側のリポジトリのルート) の中の npm プロジェクトをすべて調べるので、見本をルートに置き、
-      # test/ (見本の元を含む) は消しておく。見本は、依存の無いルートと、古い依存を持つ infra/ の 2 つのプロジェクトから成る
+      # test/ (見本の元を含む) と、このリポジトリ自身の npm プロジェクトである docs-site/ は消しておく。
+      # 見本は、依存の無いルートと、古い依存を持つ infra/ の 2 つのプロジェクトから成る
       - name: 見本をルートに置く
         run: |
           cp -r test/fixtures/npm-weekly-check/. .
-          rm -rf test
+          rm -rf test docs-site
 
       - name: npm-weekly-check (報告あり)
         id: check
@@ -190,3 +192,35 @@ jobs:
           FAIL_OUTCOME: ${{ steps.fail.outcome }}
         run: |
           [ "$FAIL_OUTCOME" = failure ] || { echo "::error::落ちるはずの見本で、step が失敗していない: $FAIL_OUTCOME"; exit 1; }
+
+  docs-site:
+    name: docs のサイト
+    runs-on: ubuntu-latest
+
+    # 公開と同じ実行環境で確かめるため、共通イメージの上で動かす
+    container:
+      image: ghcr.io/nagiyu/nagiyu-platform/ci:base-v3
+
+    # コンテナのジョブでは run の既定のシェルが sh になり、bash の構文が通らない
+    defaults:
+      run:
+        shell: bash
+        working-directory: docs-site
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: npm ci
+      - run: npm run lint
+      - if: success() || failure()
+        run: npm run format:check
+      # カバレッジのしきい値 (jest.config.ts) を下回ると、ここで落ちる
+      - if: success() || failure()
+        run: npm run test:coverage
+      # VitePress の設定とテーマは単体テストを持たないので、型だけは確かめる
+      - if: success() || failure()
+        run: npx tsc -p .
+      # docs の書き方が VitePress で通ること (壊れたリンク、Vue と衝突する記法、配置に当たらない文書) を確かめる
+      - if: success() || failure()
+        run: npm run build
