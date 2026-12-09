@@ -233,9 +233,9 @@ jobs:
           pr-number: '1'
           hold: 'true'
 
+      # 止まっても失敗にせず、deploy を false で返す
       - name: ほかのブランチのロックで止まる
         id: blocked
-        continue-on-error: true
         uses: ./.github/actions/dev-lock
         with:
           bucket: dev-lock
@@ -257,6 +257,15 @@ jobs:
           bucket: dev-lock
           branch: develop
 
+      - name: デプロイせずに持ち越しに付け替える
+        id: hold
+        uses: ./.github/actions/dev-lock
+        with:
+          bucket: dev-lock
+          branch: develop
+          pr-number: ${{ steps.pr.outputs.pr-number }}
+          hold-only: 'true'
+
       - name: 結果を確かめる
         env:
           FOUND: ${{ steps.pr.outputs.found }}
@@ -264,18 +273,24 @@ jobs:
           HEAD_REF: ${{ steps.pr.outputs.head-ref }}
           EXPECTED_PR_NUMBER: ${{ github.event.pull_request.number }}
           EXPECTED_HEAD_REF: ${{ github.head_ref }}
-          BLOCKED_OUTCOME: ${{ steps.blocked.outcome }}
+          BLOCKED_DEPLOY: ${{ steps.blocked.outputs.deploy }}
+          DEPLOY: ${{ steps.lock.outputs.deploy }}
           KEY: ${{ steps.lock.outputs.key }}
+          HOLD_DEPLOY: ${{ steps.hold.outputs.deploy }}
+          HOLD_KEY: ${{ steps.hold.outputs.key }}
           REPOSITORY: ${{ github.event.repository.name }}
         run: |
           set -euo pipefail
           [ "$FOUND" = true ] || { echo "::error::found が true でない: $FOUND"; exit 1; }
           [ "$PR_NUMBER" = "$EXPECTED_PR_NUMBER" ] || { echo "::error::pr-number が違う: $PR_NUMBER"; exit 1; }
           [ "$HEAD_REF" = "$EXPECTED_HEAD_REF" ] || { echo "::error::head-ref が違う: $HEAD_REF"; exit 1; }
-          [ "$BLOCKED_OUTCOME" = failure ] || { echo "::error::ほかのブランチのロックで止まっていない: $BLOCKED_OUTCOME"; exit 1; }
+          [ "$BLOCKED_DEPLOY" = false ] || { echo "::error::ほかのブランチのロックで止まっていない: $BLOCKED_DEPLOY"; exit 1; }
+          [ "$DEPLOY" = true ] || { echo "::error::ロックを取れていない: $DEPLOY"; exit 1; }
           [ "$KEY" = "$REPOSITORY/develop/pr-$PR_NUMBER" ] || { echo "::error::key が違う: $KEY"; exit 1; }
+          [ "$HOLD_DEPLOY" = false ] || { echo "::error::hold-only で deploy が false でない: $HOLD_DEPLOY"; exit 1; }
+          [ "$HOLD_KEY" = "$REPOSITORY/develop/pr-$PR_NUMBER.hold" ] || { echo "::error::hold-only の key が違う: $HOLD_KEY"; exit 1; }
           keys=$(ls "$FAKE_S3_DIR/dev-lock" | while read -r k; do node -e 'console.log(decodeURIComponent(process.argv[1]))' "$k"; done | sort)
-          expected=$(printf '%s\n' "$REPOSITORY/current" "$REPOSITORY/develop/pr-$PR_NUMBER")
+          expected=$(printf '%s\n' "$REPOSITORY/current" "$REPOSITORY/develop/pr-$PR_NUMBER.hold")
           [ "$keys" = "$expected" ] || { echo "::error::バケットの中身が違う"; printf '%s\n' "$keys"; exit 1; }
 
   docs-site:

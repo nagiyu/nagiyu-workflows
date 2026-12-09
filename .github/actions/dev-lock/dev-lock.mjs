@@ -25,9 +25,13 @@ export function describeLock(lock) {
   return `${lock.branch} の PR #${lock.prNumber}${lock.hold ? ' (持ち越し)' : ''}: \`${lock.key}\``;
 }
 
+function checkPrNumber(prNumber) {
+  if (!/^[1-9][0-9]*$/.test(String(prNumber))) throw new Error(`pr-number が PR の番号ではありません: ${prNumber}`);
+}
+
 // ロックを取る。取れなければ ok: false と、妨げているロックを返す
 export function acquire({ s3, repository, branch, prNumber, hold = false, mergedFrom = '' }) {
-  if (!/^[1-9][0-9]*$/.test(String(prNumber))) throw new Error(`pr-number が PR の番号ではありません: ${prNumber}`);
+  checkPrNumber(prNumber);
   const log = [];
 
   // マージ元の片付けは、ロックの判定より前に行う。マージ元のロックが、develop のデプロイを妨げないようにするため
@@ -61,4 +65,28 @@ export function acquire({ s3, repository, branch, prNumber, hold = false, merged
     log.push(`ロックを置きました: \`${plain}\``);
   }
   return { ok: true, key: hold || keys.has(held) ? held : plain, blockers: [], log };
+}
+
+// デプロイせずに、自分の PR のロックを持ち越しに付け替える。
+// 付け替えるのは、自分の PR がすでに持っているロックだけ。持っていなければ、dev に自分の資材が載っている保証が無いので失敗する
+export function holdOnly({ s3, repository, branch, prNumber }) {
+  checkPrNumber(prNumber);
+  const log = [];
+  const plain = lockKey(repository, branch, prNumber);
+  const held = lockKey(repository, branch, prNumber, true);
+  const keys = new Set(s3.list(`${repository}/${branch}/`));
+  if (keys.has(held)) {
+    if (keys.has(plain)) {
+      s3.del(plain);
+      log.push(`持ち越しのロックがあるので、元のロックを消しました: \`${plain}\``);
+    } else {
+      log.push(`すでに持ち越しになっています: \`${held}\``);
+    }
+    return { key: held, log };
+  }
+  if (!keys.has(plain)) throw new Error(`付け替えるロックがありません: ${plain}`);
+  s3.put(held);
+  s3.del(plain);
+  log.push(`持ち越しに付け替えました: \`${plain}\` → \`${held}\``);
+  return { key: held, log };
 }
