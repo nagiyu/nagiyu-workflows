@@ -466,9 +466,10 @@ CI (`.github/workflows/ci.yml`) は、単体テストに加えて、`docs-source
 
 ## ブランチとリリース
 
-- 既定のブランチは `develop`。作業ブランチから `develop` へ PR で入れて溜める
-- リリースするときは、`develop` から `release/vX.Y.Z` を切って `VERSION` を上げ、`master` へ PR を出す。`master` に入るとタグ `vX.Y.Z` が付く
-- 考え方は nagiyu-platform の [ブランチの規約](https://github.com/nagiyu/nagiyu-platform/blob/develop/docs/platform/rules/branching.md) と同じ
+ブランチの扱いとリリースの流れ (版の `integration/vX.Y.Z` → `develop` → `master`) は、nagiyu-platform の [ブランチの規約](https://github.com/nagiyu/nagiyu-platform/blob/develop/docs/platform/rules/branching.md) と [リリースの規約](https://github.com/nagiyu/nagiyu-platform/blob/develop/docs/platform/rules/release.md) に従う。このリポジトリで違う点は次のとおり。
+
+- 版は `VERSION` に持つ。リリースのときに、版の integration の上で上げる。あわせて、この README の呼ぶ側の例の `uses:` の版も、すべて同じ版に上げる
+- `master` に入ると、[tag.yml](#tagyml) がタグ `vX.Y.Z` を付ける。呼ぶ側は、このタグで版を指定する
 
 ## ライセンス
 
