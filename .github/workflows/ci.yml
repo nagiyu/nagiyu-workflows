@@ -165,9 +165,11 @@ jobs:
           grep -qF '<!-- nagiyu-workflows:weekly-exploratory-test -->' <<< "$body" || { echo "::error::本文にマーカーが無い"; exit 1; }
           grep -qF "https://github.com/${GITHUB_REPOSITORY}/blob/HEAD/.claude/skills/exploratory-test/SKILL.md" <<< "$body" \
             || { echo "::error::呼ぶ側のスキルを指していない"; printf '%s\n' "$body"; exit 1; }
-          # このリポジトリには integration/vX.Y.Z が無いので、develop を選ぶ
-          [ "$BRANCH" = develop ] || { echo "::error::branch が develop でない: $BRANCH"; exit 1; }
-          grep -qF -- '- 対象のブランチ: `develop`' <<< "$body" \
+          # このリポジトリも版単位の integration を持つので、選ばれるブランチは、そのときの integration の有無で変わる。
+          # どれを選ぶかは単体テストで確かめ、ここでは選んだブランチの形と、本文がそれを指すことだけを見る
+          grep -qE '^(develop|integration/v[0-9]+\.[0-9]+\.[0-9]+)$' <<< "$BRANCH" \
+            || { echo "::error::branch が develop でも integration/vX.Y.Z でもない: $BRANCH"; exit 1; }
+          grep -qF -- "- 対象のブランチ: \`$BRANCH\`" <<< "$body" \
             || { echo "::error::対象のブランチを書いていない"; printf '%s\n' "$body"; exit 1; }
 
   node-version:
