@@ -193,6 +193,84 @@ jobs:
         run: |
           [ "$FAIL_OUTCOME" = failure ] || { echo "::error::落ちるはずの見本で、step が失敗していない: $FAIL_OUTCOME"; exit 1; }
 
+  dev-lock:
+    name: dev-lock の部品を動かす
+    runs-on: ubuntu-latest
+    # PR を読むために pull-requests: read が要る
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # この PR の番号を渡して、手動実行と同じ引き方で PR を読む
+      - name: dev-lock-pr
+        id: pr
+        uses: ./.github/actions/dev-lock-pr
+        with:
+          pr-number: ${{ github.event.pull_request.number }}
+
+      # S3 の代わりに、偽の aws CLI でローカルのディレクトリを使う
+      - name: 偽の aws CLI を使う
+        run: |
+          echo "$GITHUB_WORKSPACE/test/fixtures/dev-lock/bin" >> "$GITHUB_PATH"
+          echo "FAKE_S3_DIR=$RUNNER_TEMP/fake-s3" >> "$GITHUB_ENV"
+
+      - name: ほかのブランチのロックを置く
+        uses: ./.github/actions/dev-lock
+        with:
+          bucket: dev-lock
+          branch: integration/v0.0.1
+          pr-number: '1'
+          hold: 'true'
+
+      - name: ほかのブランチのロックで止まる
+        id: blocked
+        continue-on-error: true
+        uses: ./.github/actions/dev-lock
+        with:
+          bucket: dev-lock
+          branch: integration/v0.0.2
+          pr-number: ${{ steps.pr.outputs.pr-number }}
+
+      - name: develop へのマージで、マージ元のロックを片付けて取る
+        id: lock
+        uses: ./.github/actions/dev-lock
+        with:
+          bucket: dev-lock
+          branch: develop
+          pr-number: ${{ steps.pr.outputs.pr-number }}
+          merged-from: integration/v0.0.1
+
+      - name: dev-lock-current
+        uses: ./.github/actions/dev-lock-current
+        with:
+          bucket: dev-lock
+          branch: develop
+
+      - name: 結果を確かめる
+        env:
+          FOUND: ${{ steps.pr.outputs.found }}
+          PR_NUMBER: ${{ steps.pr.outputs.pr-number }}
+          HEAD_REF: ${{ steps.pr.outputs.head-ref }}
+          EXPECTED_PR_NUMBER: ${{ github.event.pull_request.number }}
+          EXPECTED_HEAD_REF: ${{ github.head_ref }}
+          BLOCKED_OUTCOME: ${{ steps.blocked.outcome }}
+          KEY: ${{ steps.lock.outputs.key }}
+          REPOSITORY: ${{ github.event.repository.name }}
+        run: |
+          set -euo pipefail
+          [ "$FOUND" = true ] || { echo "::error::found が true でない: $FOUND"; exit 1; }
+          [ "$PR_NUMBER" = "$EXPECTED_PR_NUMBER" ] || { echo "::error::pr-number が違う: $PR_NUMBER"; exit 1; }
+          [ "$HEAD_REF" = "$EXPECTED_HEAD_REF" ] || { echo "::error::head-ref が違う: $HEAD_REF"; exit 1; }
+          [ "$BLOCKED_OUTCOME" = failure ] || { echo "::error::ほかのブランチのロックで止まっていない: $BLOCKED_OUTCOME"; exit 1; }
+          [ "$KEY" = "$REPOSITORY/develop/pr-$PR_NUMBER" ] || { echo "::error::key が違う: $KEY"; exit 1; }
+          keys=$(ls "$FAKE_S3_DIR/dev-lock" | while read -r k; do node -e 'console.log(decodeURIComponent(process.argv[1]))' "$k"; done | sort)
+          expected=$(printf '%s\n' "$REPOSITORY/current" "$REPOSITORY/develop/pr-$PR_NUMBER")
+          [ "$keys" = "$expected" ] || { echo "::error::バケットの中身が違う"; printf '%s\n' "$keys"; exit 1; }
+
   docs-site:
     name: docs のサイト
     runs-on: ubuntu-latest

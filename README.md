@@ -364,6 +364,81 @@ jobs:
 - `build-docker-image` と `push-ecr-image` は、ランナーの `aws` と `docker` を使う。AWS の認証情報は、呼ぶ側が先に用意する (`aws-actions/configure-aws-credentials` など)。public ECR のログインには `ecr-public:GetAuthorizationToken` と `sts:GetServiceBearerToken` が要るが、無くてもビルドは続く
 - `get-stack-output` は `cloudformation:DescribeStacks` を使う
 
+## dev のロック (composite action)
+
+サービスのデプロイのワークフローから呼び、dev 環境をブランチ単位のロックで排他する。振る舞いと理由は [docs/dev-lock.md](docs/dev-lock.md) にある。
+
+| action | すること |
+|---|---|
+| `dev-lock-pr` | デプロイの対象の PR を引く。push では先頭のコミットをマージコミットに持つ PR を探し、無ければ `found` を `false` にして成功で終わる。手動実行では入力の PR 番号を使う |
+| `dev-lock` | ロックを取る。ほかのブランチのロックがあれば、どのブランチのどの PR が持っているかを出して失敗する。develop で走るときは、先にマージ元のロックをすべて消す |
+| `dev-lock-current` | dev に載せたブランチとコミットを `{リポジトリ名}/current` に書く |
+
+入力と出力は、各フォルダの `action.yml` にある。
+
+呼ぶ側の `.github/workflows/deploy-dev.yml` の例:
+
+```yaml
+name: deploy-dev
+on:
+  push:
+    branches: [develop, 'integration/**']
+  workflow_dispatch:
+    inputs:
+      pr-number:
+        description: デプロイの対象の PR 番号
+        required: true
+      hold:
+        description: ロックを持ち越しにする
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  pull-requests: read
+  id-token: write
+# ロックの判定と書き込みを、リポジトリの中で直列にする
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - id: pr
+        uses: nagiyu/nagiyu-workflows/.github/actions/dev-lock-pr@v0.9.0
+        with:
+          pr-number: ${{ inputs.pr-number }}
+
+      - if: ${{ steps.pr.outputs.found == 'true' }}
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # (AWS の認証情報を用意する手順)
+
+      - if: ${{ steps.pr.outputs.found == 'true' }}
+        uses: nagiyu/nagiyu-workflows/.github/actions/dev-lock@v0.9.0
+        with:
+          bucket: <ロックのバケット>
+          pr-number: ${{ steps.pr.outputs.pr-number }}
+          hold: ${{ inputs.hold || false }}
+          merged-from: ${{ steps.pr.outputs.head-ref }}
+
+      # (デプロイの手順)
+
+      - if: ${{ steps.pr.outputs.found == 'true' }}
+        uses: nagiyu/nagiyu-workflows/.github/actions/dev-lock-current@v0.9.0
+        with:
+          bucket: <ロックのバケット>
+```
+
+### 呼ぶ側の前提
+
+- `concurrency` で、ロックを取ってから載っているものを書くまでを、リポジトリの中で直列にする。`dev-lock` は、自分では排他しない
+- `dev-lock-pr` には `pull-requests: read` を与える。checkout は要らない
+- `dev-lock` と `dev-lock-current` は、ランナーの `aws` を使う。AWS の認証情報は、呼ぶ側が先に用意する。ロックのバケットへの `s3:ListBucket`・`s3:PutObject`・`s3:DeleteObject` が要る
+- `merged-from` は、常に `dev-lock-pr` の `head-ref` を渡してよい。マージ元のロックを消すのは、develop で走るときだけである
+
 ## スクリプトの確かめ方
 
 action のスクリプトの単体テストは `test/` にあり、依存なしで動く。
@@ -372,7 +447,7 @@ action のスクリプトの単体テストは `test/` にあり、依存なし�
 node --test test/*.test.mjs
 ```
 
-CI (`.github/workflows/ci.yml`) は、単体テストに加えて、`docs-sources`・`npm-weekly-check`・`node-version` を `test/fixtures/` の見本に対して動かし、`weekly-exploratory-test` をこのリポジトリに対して動かす (Issue は立てない)。
+CI (`.github/workflows/ci.yml`) は、単体テストに加えて、`docs-sources`・`npm-weekly-check`・`node-version` を `test/fixtures/` の見本に対して動かし、`weekly-exploratory-test` をこのリポジトリに対して動かす (Issue は立てない)。dev のロックの部品は、PR を引く部分をその PR に対して動かし、S3 の代わりに偽の `aws` (`test/fixtures/dev-lock/bin/aws`) を使って動かす。
 
 ## docs のサイト
 
