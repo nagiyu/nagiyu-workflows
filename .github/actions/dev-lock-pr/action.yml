@@ -1,0 +1,38 @@
+name: Dev Lock PR
+description: dev へのデプロイの対象の PR を引く。push では、先頭のコミットをマージコミットに持つ PR を探し、無ければ found を false にして成功で終わる。手動実行では、渡された PR 番号を使う
+
+inputs:
+  pr-number:
+    description: 手動実行で使う PR 番号。渡したときは、PR を探さずにこの番号を使う。push 以外のきっかけでは必須
+    required: false
+    default: ''
+  github-token:
+    description: PR を読むトークン。pull-requests の読み取りが要る
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  found:
+    description: PR を引けたか (true / false)。false なら、デプロイせずに終わる
+    value: ${{ steps.find.outputs.found }}
+  pr-number:
+    description: PR 番号。引けなければ空
+    value: ${{ steps.find.outputs.pr-number }}
+  head-ref:
+    description: PR のマージ元のブランチ。dev-lock の merged-from に渡す。引けなければ空
+    value: ${{ steps.find.outputs.head-ref }}
+
+runs:
+  using: composite
+  steps:
+    # 依存を足さずランナーの Node で動かすため、setup-node は使わない
+    - name: デプロイの対象の PR を引く
+      id: find
+      shell: bash
+      env:
+        DEV_LOCK_PR_NUMBER: ${{ inputs.pr-number }}
+        DEV_LOCK_PR_TOKEN: ${{ inputs.github-token }}
+        # コンテナのジョブでは、run に式で埋め込んだ action_path がランナー側のパスのまま残り、スクリプトが見つからない。
+        # env に渡すとコンテナの中のパスに置き換わるため、env 経由で受け取る
+        DEV_LOCK_PR_ACTION_PATH: ${{ github.action_path }}
+      run: node "$DEV_LOCK_PR_ACTION_PATH/main.mjs"

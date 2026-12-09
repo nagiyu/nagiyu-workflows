@@ -1,0 +1,4 @@
+{
+  "patterns": ["README.md", "<name>.md"],
+  "labels": {}
+}

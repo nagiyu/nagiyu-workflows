@@ -1,0 +1,38 @@
+#!/usr/bin/env node
+// テストと CI の見本で使う、aws CLI の偽物。dev-lock が使う s3api の 3 つだけを、ローカルのディレクトリで真似る。
+// オブジェクトは $FAKE_S3_DIR/<バケット>/<キーを encodeURIComponent したもの> に置く
+const { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } = require('node:fs');
+const { join } = require('node:path');
+
+const [service, command, ...rest] = process.argv.slice(2);
+const opts = {};
+for (let i = 0; i < rest.length; i += 2) opts[rest[i].replace(/^--/, '')] = rest[i + 1];
+if (service !== 's3api' || !opts.bucket) {
+  console.error(`fake aws: 扱えない呼び出し: ${process.argv.slice(2).join(' ')}`);
+  process.exit(2);
+}
+const dir = join(process.env.FAKE_S3_DIR, opts.bucket);
+mkdirSync(dir, { recursive: true });
+
+switch (command) {
+  case 'list-objects-v2': {
+    const keys = readdirSync(dir)
+      .map(decodeURIComponent)
+      .filter((k) => k.startsWith(opts.prefix ?? ''))
+      .sort();
+    // 本物と同じく、当たるものが無ければ Contents を持たない
+    console.log(JSON.stringify(keys.length ? { Contents: keys.map((Key) => ({ Key })) } : { RequestCharged: null }));
+    break;
+  }
+  case 'put-object':
+    writeFileSync(join(dir, encodeURIComponent(opts.key)), opts.body ? readFileSync(opts.body) : '');
+    console.log('{}');
+    break;
+  case 'delete-object':
+    if (existsSync(join(dir, encodeURIComponent(opts.key)))) rmSync(join(dir, encodeURIComponent(opts.key)));
+    console.log('{}');
+    break;
+  default:
+    console.error(`fake aws: 扱えないコマンド: ${command}`);
+    process.exit(2);
+}

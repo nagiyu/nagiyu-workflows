@@ -1,5 +1,5 @@
 name: NPM Weekly Check Issue
-description: npm-weekly-check が作ったタイトルと本文で、Issue を立てる。ラベル claude を付けて Issue の窓口を呼ぶ
+description: npm-weekly-check が作ったタイトルと本文で、Issue を立てる。ラベル claude を付けて Issue の窓口を呼び、次のパッチ版のマイルストーンがあれば付ける
 
 inputs:
   title:

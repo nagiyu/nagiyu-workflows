@@ -1,0 +1,50 @@
+name: Dev Lock
+description: dev のロックを取る。ほかのブランチのロックがあれば、どのブランチのどの PR が持っているかを出して失敗する。develop で走るときは、先にマージ元のブランチのロックをすべて消す
+
+inputs:
+  bucket:
+    description: ロックを置く S3 バケットの名前
+    required: true
+  pr-number:
+    description: デプロイの対象の PR 番号。dev-lock-pr の pr-number を渡す
+    required: true
+  hold:
+    description: true なら、ロックを持ち越しにする (キーを pr-{PR 番号}.hold にする)
+    required: false
+    default: 'false'
+  merged-from:
+    description: PR のマージ元のブランチ。dev-lock-pr の head-ref を渡す。develop で走るときだけ、このブランチのロックをすべて (持ち越しを含めて) 消す
+    required: false
+    default: ''
+  branch:
+    description: デプロイするブランチ
+    required: false
+    default: ${{ github.ref_name }}
+  repository:
+    description: キーの先頭に付けるリポジトリ名
+    required: false
+    default: ${{ github.event.repository.name }}
+
+outputs:
+  key:
+    description: 取ったロックのキー
+    value: ${{ steps.lock.outputs.key }}
+
+runs:
+  using: composite
+  steps:
+    # 依存を足さずランナーの Node で動かすため、setup-node は使わない
+    - name: dev のロックを取る
+      id: lock
+      shell: bash
+      env:
+        DEV_LOCK_BUCKET: ${{ inputs.bucket }}
+        DEV_LOCK_PR_NUMBER: ${{ inputs.pr-number }}
+        DEV_LOCK_HOLD: ${{ inputs.hold }}
+        DEV_LOCK_MERGED_FROM: ${{ inputs.merged-from }}
+        DEV_LOCK_BRANCH: ${{ inputs.branch }}
+        DEV_LOCK_REPOSITORY: ${{ inputs.repository }}
+        # コンテナのジョブでは、run に式で埋め込んだ action_path がランナー側のパスのまま残り、スクリプトが見つからない。
+        # env に渡すとコンテナの中のパスに置き換わるため、env 経由で受け取る
+        DEV_LOCK_ACTION_PATH: ${{ github.action_path }}
+      run: node "$DEV_LOCK_ACTION_PATH/main.mjs"
