@@ -7,7 +7,8 @@ sources:
   - .github/actions/npm-weekly-check/report.mjs
   - .github/actions/npm-weekly-check-issue/action.yml
   - .github/actions/npm-weekly-check-issue/create-issue.sh
-sources_hash: 1749355a279b48b618c7d83a475ec6e1c9759bd06efd876077ccc7b36e8cb98f
+  - .github/actions/npm-weekly-check-issue/milestone.mjs
+sources_hash: d95297997454fdecf2b375f31fb559db1fa16a94f9b9228648c30fac147575ce
 ---
 
 # npm-weekly-check
@@ -19,7 +20,7 @@ sources_hash: 1749355a279b48b618c7d83a475ec6e1c9759bd06efd876077ccc7b36e8cb98f
 | action | すること |
 |---|---|
 | `npm-weekly-check` | 既存の Issue を探し、無ければ依存と参照を調べて、Issue のタイトルと本文を出力 (`should-create`、`title`、`body`) に返す。報告することが無ければ、`title` と `body` は空 |
-| `npm-weekly-check-issue` | `npm-weekly-check` の `title` と `body` で、ラベル `claude` を付けた Issue を立てる |
+| `npm-weekly-check-issue` | `npm-weekly-check` の `title` と `body` で、ラベル `claude` と次のパッチ版のマイルストーンを付けた Issue を立てる |
 
 ## 調べること
 
@@ -37,9 +38,13 @@ sources_hash: 1749355a279b48b618c7d83a475ec6e1c9759bd06efd876077ccc7b36e8cb98f
 - 前の週の Issue が open のまま残っていれば、新しく立てずにスキップする。重い処理 (`npm ci` など) の前に判定し、スキップしたときは job のサマリーに既存の Issue の番号を書く
 - 自分が立てた Issue は、ラベルではなく、`github-actions[bot]` が作った Issue の本文にある隠しマーカーで見分ける。Issue を閉じれば、次の週に新しく立つ
 - Issue にラベル `claude` を付けて、Issue の窓口を呼ぶ。呼ぶ側にラベルが無ければ作る
+- Issue に、次のパッチ版のマイルストーンを付ける。開いているマイルストーンのうち、名前が `vX.Y.Z` の形で、`Z` が 0 でないものの中で、版がいちばん大きいものを選ぶ。当たるものが無ければ (版を持たないリポジトリなど) 付けない。マイルストーンの取得に失敗したときは、Issue を立てずに job を失敗にする
 - Issue のタイトルは `[NPM管理] YYYY年第WW週 パッケージ管理レポート (YYYY-MM-DD)`。日付と週番号は JST で決める
 
 ## 理由
 
 - action を 2 つに分けるのは、Issue を書き込む権限を、依存を入れて調べる job から切り離すためである
+- マイルストーンを付けるのは、マイルストーンの無い Issue が、そのリポジトリのリリースを止めるためである。npm チェックの Issue の版は、次のパッチ版と機械的に決まるので、起票のときに付ける
+- 次のパッチ版は、master の版を読まずに、マイルストーンの並びから選ぶ。版をどのファイルに持つかはリポジトリごとに違い (複数のパッケージの `version` で持つものもある)、マイルストーンは master の版から決まる並び (次のメジャー版、次のマイナー版 3 つ、次のパッチ版) で置いてあるためである。並びの中で `Z` が 0 でないのは次のパッチ版だけで、出した版より小さいパッチ版が Issue 付きで残っていても、版のいちばん大きいものを選べば外れない
+- マイルストーンの取得に失敗したときに付けずに立てないのは、リリースを止める Issue を黙って作らないためである
 - `npm ci` は `--ignore-scripts` で実行する。呼ぶ側の lifecycle script を、この action の環境で走らせないためである

@@ -15,6 +15,25 @@ export function jstParts(date) {
   return { date: day, time: `${day} ${pad(jst.getUTCHours())}:${pad(jst.getUTCMinutes())} JST` };
 }
 
+/** 探索の対象にする integration の名前の形。版単位の integration だけを対象にし、Issue 単位のもの (`integration/123-slug`) は見ない */
+const INTEGRATION_PATTERN = /^integration\/v([0-9]+)\.([0-9]+)\.([0-9]+)$/;
+
+/** 中身のある integration が無いときに探索する、既定のブランチ */
+export const DEFAULT_BRANCH = 'develop';
+
+/**
+ * ブランチの名前の一覧から、版単位の integration (`integration/vX.Y.Z`) を、版の小さい順に並べる。
+ * 中身があるか (develop に無いコミットを持つか) は、この順に確かめる
+ */
+export function integrationCandidates(branches) {
+  return branches
+    .map((name) => ({ name, m: INTEGRATION_PATTERN.exec(name) }))
+    .filter(({ m }) => m !== null)
+    .map(({ name, m }) => ({ name, parts: [Number(m[1]), Number(m[2]), Number(m[3])] }))
+    .sort((a, b) => a.parts[0] - b.parts[0] || a.parts[1] - b.parts[1] || a.parts[2] - b.parts[2])
+    .map(({ name }) => name);
+}
+
 /** Issue のタイトル */
 export function buildTitle(now) {
   return `[Exploratory] 探索的テスト (${jstParts(now).date})`;
@@ -23,8 +42,9 @@ export function buildTitle(now) {
 /**
  * Issue の本文
  * @param {string} repo 呼ぶ側のリポジトリ (`owner/name`)。Issue の本文の相対リンクは解決されないので、スキルを絶対 URL で指すために使う
+ * @param {string} branch 探索するブランチ
  */
-export function buildBody(repo, now) {
+export function buildBody(repo, now, branch) {
   return `${MARKER}
 ## 🔎 週次の探索的テスト
 
@@ -33,12 +53,15 @@ export function buildBody(repo, now) {
 ## 📋 実行情報
 
 - 作成日時: ${jstParts(now).time}
+- 対象のブランチ: \`${branch}\`
 
 ---
 
 ## 🎯 この Issue の責務
 
 この Issue で行うのは、このリポジトリのサービスの探索と、見つかった問題の起票までです。修正は、起票した各 Issue で行います。
+
+探索は、対象のブランチ (\`${branch}\`) を checkout して行います。中身のある \`integration/vX.Y.Z\` (develop に無いコミットを持つもの) のうち、版がいちばん小さいものを選んでおり、無ければ develop です。
 
 進め方と起票の基準は、次の 2 つのスキルに従います。
 

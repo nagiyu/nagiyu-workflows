@@ -239,7 +239,7 @@ Node の版を書いたファイルが `.nvmrc` 以外のときは、`npm-weekly
 
 ### 呼ぶ側の前提
 
-- 調べる job に `contents: read` と、既存の Issue を探すための `issues: read`、Issue を立てる job に `issues: write` を与える
+- 調べる job に `contents: read` と、既存の Issue を探すための `issues: read`、Issue を立てる job に `issues: write` を与える。Issue を立てる job は、マイルストーンの読み取りと付与にも `issues: write` を使う
 - 調べる job で、先に呼ぶ側のリポジトリを checkout する
 - 調べたい npm プロジェクトは、それぞれ `package.json` と `package-lock.json` を持つ
 - Node の版を書いたファイルがある。既定は `.nvmrc`。すべてのプロジェクトを、この版で調べる
@@ -260,11 +260,13 @@ on:
     - cron: '17 18 * * 5'
   workflow_dispatch:
 permissions:
+  contents: read
   issues: write
 jobs:
   check:
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       issues: read
     outputs:
       title: ${{ steps.check.outputs.title }}
@@ -288,7 +290,7 @@ jobs:
 
 ### 呼ぶ側の前提
 
-- 探す job に `issues: read`、Issue を立てる job に `issues: write` を与える。checkout は要らない
+- 探す job に、既存の Issue を探すための `issues: read` と、探索するブランチを選ぶ (ブランチの一覧と develop との比較を読む) ための `contents: read`、Issue を立てる job に `issues: write` を与える。checkout は要らない
 - 探索の手順を、`.claude/skills/exploratory-test/SKILL.md` に置く
 
 ## node-version (composite action)
