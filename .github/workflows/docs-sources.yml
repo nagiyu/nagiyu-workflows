@@ -4,7 +4,7 @@ name: docs-sources
 # 呼ぶ側と違い、タグではなくこの PR の action を呼ぶ。版を上げるたびに参照を書き換えずに済み、action の変更もそのまま自分の docs で確かめられる
 on:
   pull_request:
-    branches: [develop, master]
+    branches: [develop, master, 'integration/**']
 
 permissions:
   contents: read

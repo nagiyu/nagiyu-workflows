@@ -5,7 +5,7 @@ name: ci
 # あわせて、docs のサイト (docs-site/) を確かめる
 on:
   pull_request:
-    branches: [develop, master]
+    branches: [develop, master, 'integration/**']
 
 permissions:
   contents: read
