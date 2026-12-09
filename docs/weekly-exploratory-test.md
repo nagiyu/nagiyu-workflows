@@ -6,7 +6,7 @@ sources:
   - .github/actions/weekly-exploratory-test/report.mjs
   - .github/actions/weekly-exploratory-test-issue/action.yml
   - .github/actions/weekly-exploratory-test-issue/create-issue.sh
-sources_hash: 08f824e31ecf8ea289e5815c4b337ed855d3ae02adbf484e0f42175cef4c547d
+sources_hash: eeba00d0edc981baa4c60f55acac93f41f7731878109a4aacbb7471af9652479
 ---
 
 # weekly-exploratory-test
@@ -19,8 +19,15 @@ sources_hash: 08f824e31ecf8ea289e5815c4b337ed855d3ae02adbf484e0f42175cef4c547d
 
 | action | すること |
 |---|---|
-| `weekly-exploratory-test` | 既存の Issue を探し、無ければ Issue のタイトルと本文を出力 (`should-create`、`title`、`body`) に返す。スキップしたときは、`title` と `body` は空 |
+| `weekly-exploratory-test` | 既存の Issue を探し、無ければ探索するブランチを選んで、Issue のタイトルと本文を出力 (`should-create`、`title`、`body`、`branch`) に返す。スキップしたときは、`title` と `body` と `branch` は空 |
 | `weekly-exploratory-test-issue` | `weekly-exploratory-test` の `title` と `body` で、ラベル `claude` を付けた Issue を立てる |
+
+## 探索するブランチ
+
+- 呼ぶ側のブランチのうち、名前が `integration/vX.Y.Z` の形で、develop に無いコミットを持つ (中身のある) もののうち、版がいちばん小さいものを選ぶ。無ければ develop を選ぶ
+- `integration/{issue-number}-{slug}` のような、版の形でない integration は対象にしない
+- 選んだブランチを、Issue の本文に書く
+- ブランチの一覧や develop との比較の取得に失敗したときは、develop を選んだと誤認しないよう、Issue を立てずに job を失敗にする
 
 ## Issue の立て方
 
@@ -32,5 +39,7 @@ sources_hash: 08f824e31ecf8ea289e5815c4b337ed855d3ae02adbf484e0f42175cef4c547d
 
 ## 理由
 
+- 探索の対象を integration にするのは、integration を版単位にすると、develop は出した版とほぼ同じになり、出す前の資材が integration にあるためである。integration は develop を含むので、develop を見ていたときの確認の意味は失われない
+- 中身のあるもののうち版がいちばん小さいものを選ぶのは、次に出す版の資材を先に確かめるためである
 - 本文はサービスに依らないので action の中に持ち、サービスごとに違うこと (起動の手順と勘所、偽のサーバー) は、呼ぶ側の `.claude/skills/exploratory-test/SKILL.md` に持つ
 - 起票の基準は本文に書き写さない。正本は nagiyu-platform のスキルにあり、写すと古くなるためである

@@ -155,6 +155,7 @@ jobs:
           SHOULD_CREATE: ${{ steps.check.outputs.should-create }}
           TITLE: ${{ steps.check.outputs.title }}
           BODY: ${{ steps.check.outputs.body }}
+          BRANCH: ${{ steps.check.outputs.branch }}
         run: |
           set -euo pipefail
           [ "$SHOULD_CREATE" = true ] || { echo "::error::should-create が true でない: $SHOULD_CREATE"; exit 1; }
@@ -164,6 +165,10 @@ jobs:
           grep -qF '<!-- nagiyu-workflows:weekly-exploratory-test -->' <<< "$body" || { echo "::error::本文にマーカーが無い"; exit 1; }
           grep -qF "https://github.com/${GITHUB_REPOSITORY}/blob/HEAD/.claude/skills/exploratory-test/SKILL.md" <<< "$body" \
             || { echo "::error::呼ぶ側のスキルを指していない"; printf '%s\n' "$body"; exit 1; }
+          # このリポジトリには integration/vX.Y.Z が無いので、develop を選ぶ
+          [ "$BRANCH" = develop ] || { echo "::error::branch が develop でない: $BRANCH"; exit 1; }
+          grep -qF -- '- 対象のブランチ: `develop`' <<< "$body" \
+            || { echo "::error::対象のブランチを書いていない"; printf '%s\n' "$body"; exit 1; }
 
   node-version:
     name: node-version を見本で動かす
