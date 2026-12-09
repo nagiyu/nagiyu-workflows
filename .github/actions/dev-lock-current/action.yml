@@ -1,0 +1,35 @@
+name: Dev Lock Current
+description: dev に載っているブランチとコミットを、ロックのバケットの {リポジトリ名}/current に書く。デプロイが通ったあとに呼ぶ
+
+inputs:
+  bucket:
+    description: ロックを置く S3 バケットの名前
+    required: true
+  branch:
+    description: dev に載せたブランチ
+    required: false
+    default: ${{ github.ref_name }}
+  commit:
+    description: dev に載せたコミット
+    required: false
+    default: ${{ github.sha }}
+  repository:
+    description: キーの先頭に付けるリポジトリ名
+    required: false
+    default: ${{ github.event.repository.name }}
+
+runs:
+  using: composite
+  steps:
+    # 依存を足さずランナーの Node で動かすため、setup-node は使わない
+    - name: dev に載っているものを書く
+      shell: bash
+      env:
+        DEV_LOCK_CURRENT_BUCKET: ${{ inputs.bucket }}
+        DEV_LOCK_CURRENT_BRANCH: ${{ inputs.branch }}
+        DEV_LOCK_CURRENT_COMMIT: ${{ inputs.commit }}
+        DEV_LOCK_CURRENT_REPOSITORY: ${{ inputs.repository }}
+        # コンテナのジョブでは、run に式で埋め込んだ action_path がランナー側のパスのまま残り、スクリプトが見つからない。
+        # env に渡すとコンテナの中のパスに置き換わるため、env 経由で受け取る
+        DEV_LOCK_CURRENT_ACTION_PATH: ${{ github.action_path }}
+      run: node "$DEV_LOCK_CURRENT_ACTION_PATH/main.mjs"
