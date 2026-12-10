@@ -1,5 +1,5 @@
 name: Dev Lock
-description: dev のロックを取る。ほかのブランチのロックがあれば、どのブランチのどの PR が持っているかを出して失敗する。develop で走るときは、先にマージ元のブランチのロックをすべて消す
+description: dev のロックを取る。ほかのブランチのロックがあれば、どのブランチのどの PR が持っているかを出し、deploy を false にして成功で終わる。develop で走るときは、先にマージ元のブランチのロックをすべて消す。hold-only なら、デプロイせずに自分の PR のロックを持ち越しに付け替える
 
 inputs:
   bucket:
@@ -10,6 +10,10 @@ inputs:
     required: true
   hold:
     description: true なら、ロックを持ち越しにする (キーを pr-{PR 番号}.hold にする)
+    required: false
+    default: 'false'
+  hold-only:
+    description: true なら、ロックを取らず、自分の PR のロックを持ち越しに付け替えるだけにする (deploy は false)。自分の PR のロックが無ければ失敗する
     required: false
     default: 'false'
   merged-from:
@@ -26,8 +30,11 @@ inputs:
     default: ${{ github.event.repository.name }}
 
 outputs:
+  deploy:
+    description: 後続のデプロイを進めるなら true。ほかのブランチのロックで取れなかったときと、hold-only のときは false
+    value: ${{ steps.lock.outputs.deploy }}
   key:
-    description: 取ったロックのキー
+    description: 取った (hold-only では付け替えた) ロックのキー。取れなかったときは空
     value: ${{ steps.lock.outputs.key }}
 
 runs:
@@ -41,6 +48,7 @@ runs:
         DEV_LOCK_BUCKET: ${{ inputs.bucket }}
         DEV_LOCK_PR_NUMBER: ${{ inputs.pr-number }}
         DEV_LOCK_HOLD: ${{ inputs.hold }}
+        DEV_LOCK_HOLD_ONLY: ${{ inputs.hold-only }}
         DEV_LOCK_MERGED_FROM: ${{ inputs.merged-from }}
         DEV_LOCK_BRANCH: ${{ inputs.branch }}
         DEV_LOCK_REPOSITORY: ${{ inputs.repository }}

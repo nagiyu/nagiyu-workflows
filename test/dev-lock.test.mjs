@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { findPull, selectMergedPull } from '../.github/actions/dev-lock-pr/find-pr.mjs';
-import { acquire, lockKey, parseLocks } from '../.github/actions/dev-lock/dev-lock.mjs';
+import { acquire, holdOnly, lockKey, parseLocks } from '../.github/actions/dev-lock/dev-lock.mjs';
 import { currentBody, currentKey } from '../.github/actions/dev-lock-current/current.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -169,6 +169,35 @@ describe('acquire', () => {
   });
 });
 
+describe('holdOnly', () => {
+  test('自分の PR のロックを、持ち越しに付け替える', () => {
+    const s3 = memoryS3(['app/integration/v1.0.0/pr-5', 'app/integration/v1.0.0/pr-6', 'app/current']);
+    const result = holdOnly({ s3, repository: 'app', branch: 'integration/v1.0.0', prNumber: '5' });
+    assert.equal(result.key, 'app/integration/v1.0.0/pr-5.hold');
+    assert.deepEqual([...s3.store].sort(), ['app/current', 'app/integration/v1.0.0/pr-5.hold', 'app/integration/v1.0.0/pr-6']);
+  });
+
+  test('すでに持ち越しなら、そのままにする (元のロックが残っていれば消す)', () => {
+    const s3 = memoryS3(['app/integration/v1.0.0/pr-5.hold', 'app/integration/v1.0.0/pr-5']);
+    const result = holdOnly({ s3, repository: 'app', branch: 'integration/v1.0.0', prNumber: '5' });
+    assert.equal(result.key, 'app/integration/v1.0.0/pr-5.hold');
+    assert.deepEqual([...s3.store], ['app/integration/v1.0.0/pr-5.hold']);
+  });
+
+  test('自分の PR のロックが無ければ失敗し、何も書かない', () => {
+    const s3 = memoryS3(['app/integration/v1.0.0/pr-6', 'app/integration/v1.1.0/pr-5']);
+    assert.throws(
+      () => holdOnly({ s3, repository: 'app', branch: 'integration/v1.0.0', prNumber: '5' }),
+      /付け替えるロックがありません/,
+    );
+    assert.deepEqual([...s3.store].sort(), ['app/integration/v1.0.0/pr-6', 'app/integration/v1.1.0/pr-5']);
+  });
+
+  test('pr-number が番号でなければ失敗する', () => {
+    assert.throws(() => holdOnly({ s3: memoryS3(), repository: 'app', branch: 'develop', prNumber: 'x' }), /PR の番号ではありません/);
+  });
+});
+
 describe('current', () => {
   test('キーと本文', () => {
     assert.equal(currentKey('app'), 'app/current');
@@ -195,31 +224,60 @@ describe('入口のスクリプト', () => {
     });
   }
   const keys = () => readdirSync(join(dir, 'b')).map(decodeURIComponent).sort();
-  const lock = (env) =>
-    run('.github/actions/dev-lock/main.mjs', {
+  // 入口を動かし、終了コードと、GITHUB_OUTPUT に書いた出力を返す
+  const lock = (env) => {
+    const output = join(dir, 'output');
+    writeFileSync(output, '');
+    const result = run('.github/actions/dev-lock/main.mjs', {
       DEV_LOCK_BUCKET: 'b',
       DEV_LOCK_REPOSITORY: 'app',
       DEV_LOCK_HOLD: 'false',
+      DEV_LOCK_HOLD_ONLY: 'false',
       DEV_LOCK_MERGED_FROM: '',
+      GITHUB_OUTPUT: output,
       ...env,
     });
-
-  test('取って、ほかのブランチで止まり、develop へのマージで片付けて取る', () => {
-    assert.equal(lock({ DEV_LOCK_BRANCH: 'integration/v1.0.0', DEV_LOCK_PR_NUMBER: '5', DEV_LOCK_HOLD: 'true' }).status, 0);
-    const blocked = lock({ DEV_LOCK_BRANCH: 'integration/v1.1.0', DEV_LOCK_PR_NUMBER: '6' });
-    assert.equal(blocked.status, 1);
-    assert.match(blocked.stdout, /integration\/v1\.0\.0 の PR #5 \(持ち越し\)/);
-    assert.equal(
-      lock({ DEV_LOCK_BRANCH: 'develop', DEV_LOCK_PR_NUMBER: '7', DEV_LOCK_MERGED_FROM: 'integration/v1.0.0' }).status,
-      0,
+    const outputs = Object.fromEntries(
+      readFileSync(output, 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => line.split(/=(.*)/s).slice(0, 2)),
     );
+    return { ...result, outputs };
+  };
+
+  test('取って、ほかのブランチで止まり (失敗にしない)、develop へのマージで片付けて取る', () => {
+    const first = lock({ DEV_LOCK_BRANCH: 'integration/v1.0.0', DEV_LOCK_PR_NUMBER: '5', DEV_LOCK_HOLD: 'true' });
+    assert.equal(first.status, 0);
+    assert.deepEqual(first.outputs, { deploy: 'true', key: 'app/integration/v1.0.0/pr-5.hold' });
+    const blocked = lock({ DEV_LOCK_BRANCH: 'integration/v1.1.0', DEV_LOCK_PR_NUMBER: '6' });
+    assert.equal(blocked.status, 0, blocked.stderr);
+    assert.deepEqual(blocked.outputs, { deploy: 'false', key: '' });
+    assert.match(blocked.stdout, /::warning::.*integration\/v1\.0\.0 の PR #5 \(持ち越し\)/);
+    const develop = lock({ DEV_LOCK_BRANCH: 'develop', DEV_LOCK_PR_NUMBER: '7', DEV_LOCK_MERGED_FROM: 'integration/v1.0.0' });
+    assert.equal(develop.status, 0);
+    assert.equal(develop.outputs.deploy, 'true');
     assert.deepEqual(keys(), ['app/develop/pr-7']);
   });
 
-  test('hold が true / false でなければ失敗する', () => {
-    const result = lock({ DEV_LOCK_BRANCH: 'develop', DEV_LOCK_PR_NUMBER: '7', DEV_LOCK_HOLD: 'yes' });
-    assert.equal(result.status, 1);
-    assert.match(result.stderr, /hold は true か false/);
+  test('hold-only は、デプロイせずに付け替え、自分の PR のロックが無ければ失敗する', () => {
+    assert.equal(lock({ DEV_LOCK_BRANCH: 'integration/v1.0.0', DEV_LOCK_PR_NUMBER: '5' }).status, 0);
+    const missing = lock({ DEV_LOCK_BRANCH: 'integration/v1.0.0', DEV_LOCK_PR_NUMBER: '6', DEV_LOCK_HOLD_ONLY: 'true' });
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /付け替えるロックがありません/);
+    const held = lock({ DEV_LOCK_BRANCH: 'integration/v1.0.0', DEV_LOCK_PR_NUMBER: '5', DEV_LOCK_HOLD_ONLY: 'true' });
+    assert.equal(held.status, 0, held.stderr);
+    assert.deepEqual(held.outputs, { deploy: 'false', key: 'app/integration/v1.0.0/pr-5.hold' });
+    assert.deepEqual(keys(), ['app/integration/v1.0.0/pr-5.hold']);
+  });
+
+  test('hold / hold-only が true / false でなければ失敗する', () => {
+    const hold = lock({ DEV_LOCK_BRANCH: 'develop', DEV_LOCK_PR_NUMBER: '7', DEV_LOCK_HOLD: 'yes' });
+    assert.equal(hold.status, 1);
+    assert.match(hold.stderr, /hold は true か false/);
+    const only = lock({ DEV_LOCK_BRANCH: 'develop', DEV_LOCK_PR_NUMBER: '7', DEV_LOCK_HOLD_ONLY: '' });
+    assert.equal(only.status, 1);
+    assert.match(only.stderr, /hold-only は true か false/);
   });
 
   test('dev-lock-current は、ブランチとコミットを current に書く', () => {
