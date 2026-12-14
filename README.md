@@ -167,13 +167,15 @@ sources_hash: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 
 ### sources_hash の更新
 
-`sources` のコードを変えたり、`sources` を足したりすると、検査が落ちる。エラーと PR のコメントに「今のコードのハッシュ」が出るので、文書の本文が今のコードと合っているかを見直し、必要なら直したうえで、その値を `sources_hash` に書く。確かめずに値だけ書き換えると、検査が意味を失う。
+`sources` のコードを変えたり、`sources` を足したりしたら、push の前に、文書の本文が今のコードと合っているかを見直し、必要なら直したうえで、手元でハッシュを計算して `sources_hash` に書く。確かめずに値だけ書き換えると、検査が意味を失う。
 
-手元で計算するときは、リポジトリのルートで `sources` のパスを引数に渡す。パスの順は問わない。action と同じ値が出る。
+計算は、リポジトリのルートで `sources` のパスを引数に渡す。パスの順は問わない。action と同じ値が出る。
 
 ```sh
 node -e "const c=require('node:crypto'),f=require('node:fs');const h=c.createHash('sha256');for(const p of process.argv.slice(1).sort())h.update(p+'\n'+f.readFileSync(p,'utf8').replace(/\r\n/g,'\n'));console.log(h.digest('hex'))" src/api/client.ts src/api/types.ts
 ```
+
+エラーと PR のコメントに出る「今のコードのハッシュ」は、検査が落ちたときの確かめに使う。
 
 ## npm-weekly-check (composite action)
 
