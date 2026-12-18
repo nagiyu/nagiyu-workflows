@@ -88,6 +88,11 @@ describe('buildBody', () => {
     }
   });
 
+  test('閉じるのは、起票した Issue の版を付けるところまで終えてから', () => {
+    assert.ok(body.includes('起票した Issue の版を付けるところまで終えてから'));
+    assert.ok(!body.includes('結果を残したら、この Issue をクローズします'));
+  });
+
   test('起票の基準を書き写さない (正本は nagiyu-platform のスキル)', () => {
     assert.equal(body.match(/## 📝|対象外|人に尋ねる|人に聞いて/g), null);
   });
