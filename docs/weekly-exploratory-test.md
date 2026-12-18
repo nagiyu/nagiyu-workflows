@@ -6,7 +6,7 @@ sources:
   - .github/actions/weekly-exploratory-test/report.mjs
   - .github/actions/weekly-exploratory-test-issue/action.yml
   - .github/actions/weekly-exploratory-test-issue/create-issue.sh
-sources_hash: eeba00d0edc981baa4c60f55acac93f41f7731878109a4aacbb7471af9652479
+sources_hash: b2c5b495287c17adbbb242bc9db79e252050cb0bd80f3f77796e5c0d631e5cc4
 ---
 
 # weekly-exploratory-test
