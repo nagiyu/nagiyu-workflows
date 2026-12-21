@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # リポジトリの中の npm プロジェクト (package-lock.json のあるディレクトリ) を探し、
 # それぞれで依存を入れて、npm audit と npm outdated の JSON を結果のディレクトリへ書き出す。
-# nagiyu-workflows のタグの一覧も、リポジトリで 1 つ書き出す。
+# nagiyu-workflows のタグの一覧と、CI の共通のイメージのタグの一覧も、リポジトリで 1 つ書き出す。
 #   $NPM_WEEKLY_CHECK_RESULT_DIR/projects    プロジェクトのディレクトリ (ルートは .) を 1 行に 1 つ
 #   $NPM_WEEKLY_CHECK_RESULT_DIR/<行番号>-audit.json, <行番号>-outdated.json
 #   $NPM_WEEKLY_CHECK_RESULT_DIR/tags.txt    nagiyu-workflows のタグを 1 行に 1 つ
+#   $NPM_WEEKLY_CHECK_RESULT_DIR/ci-image-tags.json    CI の共通のイメージのタグ。成功は {"tags":[...]}、失敗は {"error":"..."} の 1 行 (node が落ちたら空)
 # 問題が見つかると npm audit と npm outdated は 0 以外で終わるが、Issue で知らせるのが目的なので失敗にしない。
 # 出力が空や JSON でないときの扱い (取得失敗) は、集計の側 (report.mjs) で決める
 set -euo pipefail
@@ -35,3 +36,6 @@ done < "$result_dir/projects"
 if ! gh api --paginate "repos/nagiyu/nagiyu-workflows/tags?per_page=100" --jq '.[].name' > "$result_dir/tags.txt" 2>/dev/null; then
   : > "$result_dir/tags.txt"
 fi
+
+# CI の共通のイメージのタグの一覧 (GHCR)。取得の失敗は JSON の error で伝わる。node 自体が落ちたら空にする (集計の側で取得失敗になる)
+node "$NPM_WEEKLY_CHECK_ACTION_PATH/fetch-ci-image-tags.mjs" > "$result_dir/ci-image-tags.json" || : > "$result_dir/ci-image-tags.json"

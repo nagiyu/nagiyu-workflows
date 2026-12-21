@@ -80,9 +80,12 @@ jobs:
 
       # action は作業ディレクトリ (呼ぶ側のリポジトリのルート) の中の npm プロジェクトをすべて調べるので、見本をルートに置き、
       # test/ (見本の元を含む) と、このリポジトリ自身の npm プロジェクトである docs-site/ は消しておく。
+      # このリポジトリの workflow が指すイメージのタグは、新しいイメージが出るたびに古くなるので、
+      # 見本の結果を左右しないよう、cp の前に .github/workflows も消す (.github/actions は消さない)。
       # 見本は、依存の無いルートと、古い依存を持つ infra/ の 2 つのプロジェクトから成る
       - name: 見本をルートに置く
         run: |
+          rm -rf .github/workflows
           cp -r test/fixtures/npm-weekly-check/. .
           rm -rf test docs-site
 
@@ -110,13 +113,19 @@ jobs:
             || { echo "::error::infra/ の major 更新を拾っていない"; printf '%s\n' "$body"; exit 1; }
           grep -qF '✅ Critical / High の脆弱性は検出されていません。' <<< "$body" \
             || { echo "::error::取得に失敗している"; printf '%s\n' "$body"; exit 1; }
-          # このリポジトリのワークフローは自分の action を ./ で呼ぶので、タグが取れれば古い参照は 0 件になる
+          # 見本の workflow は nagiyu-workflows を uses: で呼ばないので、タグが取れれば古い参照は 0 件になる
           grep -qF '| `nagiyu/nagiyu-workflows` の古い参照 | 0 |' <<< "$body" \
             || { echo "::error::古い参照が 0 件になっていない"; printf '%s\n' "$body"; exit 1; }
+          # 見本の workflow は、公開済みで最新ではない ci:base-v3 を指す
+          grep -qF -- '- `.github/workflows/sample.yml`: `ci:base-v3` → v' <<< "$body" \
+            || { echo "::error::CI の共通のイメージの古いタグを拾っていない"; printf '%s\n' "$body"; exit 1; }
+          grep -qF '| CI の共通のイメージの古いタグ | 1 |' <<< "$body" \
+            || { echo "::error::CI の共通のイメージの古いタグが 1 件になっていない"; printf '%s\n' "$body"; exit 1; }
 
-      # 古い依存を持つ infra/ を除くと、報告することが無くなる (タグが取れ、古い参照も無いことも含めて確かめる)
-      - name: infra/ を除く
-        run: rm -rf infra
+      # 古い依存を持つ infra/ と、古いイメージのタグを指す見本の workflow を除くと、報告することが無くなる
+      # (タグが取れ、古い参照も無いことも含めて確かめる)
+      - name: infra/ と workflow を除く
+        run: rm -rf infra .github/workflows
 
       - name: npm-weekly-check (報告なし)
         id: check-clean

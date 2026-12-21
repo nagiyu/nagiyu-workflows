@@ -26,6 +26,9 @@ export const WORKFLOW_REFS_FAILED = Object.freeze({
   refs: [],
 });
 
+// CI の共通のイメージのタグの判定 (summarizeCiImageRefs) の結果の空。hasFindings と buildBody の既定値
+export const CI_IMAGE_REFS_EMPTY = Object.freeze({ error: false, errors: [], stale: [], invalid: [] });
+
 export const OUTDATED_FAILED = Object.freeze({
   error: true,
   count: 0,
@@ -61,7 +64,7 @@ function or(value, fallback) {
 }
 
 /** 文字列を UTF-16 のコード単位ではなく、コードポイントの順で比べる */
-function compareStrings(a, b) {
+export function compareStrings(a, b) {
   const x = [...a];
   const y = [...b];
   for (let i = 0; i < Math.min(x.length, y.length); i++) {
@@ -285,6 +288,14 @@ export function buildTitle(now) {
   return `[NPM管理] ${year}年第${week}週 パッケージ管理レポート (${date})`;
 }
 
+/** コード表記。中のいちばん長いバッククォートの並びより 1 つ多いバッククォートで囲み、中身にバッククォートがあるか両端が半角の空白なら、内側に半角の空白を 1 つずつ挟む */
+function codeSpan(text) {
+  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = '`'.repeat(longest + 1);
+  const pad = text.includes('`') || (/^ .* $/s.test(text) && text.trim() !== '') ? ' ' : '';
+  return text === '' ? `${fence} ${fence}` : `${fence}${pad}${text}${pad}${fence}`;
+}
+
 function packageList(packages) {
   return packages.map((p) => `\`${p}\``).join(', ');
 }
@@ -295,13 +306,18 @@ export function projectLabel(dir) {
 }
 
 /**
- * 報告することがあるか。脆弱性・更新可能なパッケージ・@nagiyu/* の更新・nagiyu-workflows の古い参照のどれかがあるか、
- * 取得に失敗したものがあれば true。
+ * 報告することがあるか。脆弱性・更新可能なパッケージ・@nagiyu/* の更新・nagiyu-workflows の古い参照・
+ * CI の共通のイメージの古いタグと判定できない参照のどれかがあるか、取得に失敗したものがあれば true。
  * projects は { dir, audit, outdated } の配列 (audit と outdated は summarizeAudit と summarizeOutdated の結果)、
- * workflowRefs は summarizeWorkflowRefs の結果
+ * workflowRefs は summarizeWorkflowRefs の結果、ciImageRefs は summarizeCiImageRefs の結果
  */
-export function hasFindings(projects, workflowRefs = { latest: null, refs: [] }) {
+export function hasFindings(
+  projects,
+  workflowRefs = { latest: null, refs: [] },
+  ciImageRefs = CI_IMAGE_REFS_EMPTY,
+) {
   if (workflowRefs.error || (workflowRefs.refs ?? []).length > 0) return true;
+  if (ciImageRefs.error || ciImageRefs.stale.length > 0 || ciImageRefs.invalid.length > 0) return true;
   return projects.some(
     ({ audit, outdated }) =>
       Boolean(audit.error) ||
@@ -314,11 +330,16 @@ export function hasFindings(projects, workflowRefs = { latest: null, refs: [] })
 
 /**
  * Issue の本文。projects は { dir, audit, outdated } の配列で、dir はリポジトリのルートからの相対 (ルートは '.')。
- * workflowRefs は summarizeWorkflowRefs の結果。
+ * workflowRefs は summarizeWorkflowRefs の結果、ciImageRefs は summarizeCiImageRefs の結果。
  * 件数の表はプロジェクトごとに列を分け、検出対象と @nagiyu/* の節はプロジェクトごとに見出しを分ける。
  * nagiyu-workflows の参照はリポジトリで 1 つなので、別の表と節にする
  */
-export function buildBody(projects, now, workflowRefs = { latest: null, refs: [] }) {
+export function buildBody(
+  projects,
+  now,
+  workflowRefs = { latest: null, refs: [] },
+  ciImageRefs = CI_IMAGE_REFS_EMPTY,
+) {
   const workflowRefsFailed = Boolean(workflowRefs.error);
   const failedSources = projects.flatMap(({ dir, audit, outdated }) => {
     const sources = [];
@@ -327,6 +348,7 @@ export function buildBody(projects, now, workflowRefs = { latest: null, refs: []
     return sources.map((source) => `${source} (${projectLabel(dir)})`);
   });
   if (workflowRefsFailed) failedSources.push(`${WORKFLOWS_REPO} のタグの取得`);
+  if (ciImageRefs.error) failedSources.push('CI の共通のイメージのタグ');
 
   const countCell = (value, failed) => (failed ? FAILED_CELL : String(value));
 
@@ -335,6 +357,11 @@ export function buildBody(projects, now, workflowRefs = { latest: null, refs: []
     const count = outdated.count ?? 0;
     if (count === 0) return '0';
     return `${count} (うち major 更新 ${outdated.majorCount ?? 0})`;
+  };
+
+  const ciImageCell = () => {
+    const base = ciImageRefs.error ? FAILED_CELL : String(ciImageRefs.stale.length);
+    return ciImageRefs.invalid.length > 0 ? `${base} (ほか判定できない参照 ${ciImageRefs.invalid.length})` : base;
   };
 
   const row = (name, cell) => `| ${name} | ${projects.map(cell).join(' | ')} |`;
@@ -352,6 +379,7 @@ export function buildBody(projects, now, workflowRefs = { latest: null, refs: []
     '| 項目 | 件数 |',
     '|---|---:|',
     `| \`${WORKFLOWS_REPO}\` の古い参照 | ${countCell((workflowRefs.refs ?? []).length, workflowRefsFailed)} |`,
+    `| CI の共通のイメージの古いタグ | ${ciImageCell()} |`,
   ].join('\n');
 
   // 中身のあるプロジェクトだけ、プロジェクトごとの見出しを付けて並べる
@@ -392,6 +420,20 @@ export function buildBody(projects, now, workflowRefs = { latest: null, refs: []
     return `\n## \`${WORKFLOWS_REPO}\` の参照の更新\n\n${lines.join('\n')}\n`;
   };
 
+  // 取得に失敗したときは古いかを決められないので、古い参照は空になる。理由は、失敗を知らせる行に書く
+  const ciImageSection = () => {
+    const lines = [
+      ...ciImageRefs.stale.map(
+        (r) => `- ${codeSpan(r.file)}: ${codeSpan(`ci:${r.tag}`)} → v${r.latest}`,
+      ),
+      ...ciImageRefs.invalid.map(
+        (r) => `- ${codeSpan(r.file)}: ${codeSpan(`ci:${r.text}`)} を判定できません (${r.reason})`,
+      ),
+      ...ciImageRefs.errors.map((reason) => `- 取得失敗: ${reason}`),
+    ];
+    return lines.length === 0 ? '' : `\n## CI の共通のイメージのタグの更新\n\n${lines.join('\n')}\n`;
+  };
+
   // チェックが失敗しているのに「検出されていません」と出すと、取得失敗が健全な状態と区別できなくなる
   const policyLine = () => {
     const lines = [];
@@ -405,6 +447,16 @@ export function buildBody(projects, now, workflowRefs = { latest: null, refs: []
     } else if (failedSources.length === 0) {
       lines.push('✅ Critical / High の脆弱性は検出されていません。');
     }
+    if (ciImageRefs.stale.length > 0) {
+      lines.push(
+        'CI の共通のイメージの古いタグは、節に書いた版に替えてください。替え方は、[npm パッケージの管理の規約](https://github.com/nagiyu/nagiyu-platform/blob/develop/docs/platform/rules/packages.md) の「イメージの新しい版が出たら、`@nagiyu/toolchain` の更新を待たずにタグを替える (Node のメジャーや Playwright を上げたイメージを除く)」の項に従ってください。',
+      );
+    }
+    if (ciImageRefs.invalid.length > 0) {
+      lines.push(
+        'CI の共通のイメージの判定できない参照は、節に書いた理由に沿って参照を直すか、イメージの公開の結果を確かめてください。',
+      );
+    }
     return lines.join('\n');
   };
 
@@ -416,7 +468,7 @@ export function buildBody(projects, now, workflowRefs = { latest: null, refs: []
 ## 検出サマリー
 
 ${projectTable}${refsTable}
-${detectionSection}${nagiyuSection}${workflowRefsSection()}
+${detectionSection}${nagiyuSection}${workflowRefsSection()}${ciImageSection()}
 ## 対応方針
 
 ${policyLine()}

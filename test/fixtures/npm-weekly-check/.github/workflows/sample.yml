@@ -1,0 +1,11 @@
+# npm-weekly-check の見本。CI の共通のイメージの古いタグを拾うための参照で、実行はされない
+name: Sample
+on: workflow_dispatch
+permissions: {}
+jobs:
+  sample:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/nagiyu/nagiyu-platform/ci:base-v3
+    steps:
+      - run: echo sample
