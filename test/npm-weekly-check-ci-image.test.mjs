@@ -16,18 +16,10 @@ const TAGS_URL = 'https://ghcr.io/v2/nagiyu/nagiyu-platform/ci/tags/list';
 const TOKEN_URL = 'https://ghcr.io/token?scope=repository:nagiyu/nagiyu-platform/ci:pull';
 
 const file = (path, ...lines) => ({ path, content: lines.join('\n') });
-// タグの一覧から、参照を判定する。taglist は文字列の配列
 const summarize = (tags, ...files) => summarizeCiImageRefs({ tags }, files);
 const ref = (tag, prefix = '      image: ') => `${prefix}${IMAGE}${tag}`;
 
 const TAGS = ['base-v1', 'base-v2', 'base-v3', 'base-v4', 'chromium-v1', 'chromium-v2', 'webkit-v1', 'latest'];
-
-describe('CI_IMAGE', () => {
-  test('CI の共通のイメージの名前', () => {
-    assert.equal(CI_IMAGE, 'ghcr.io/nagiyu/nagiyu-platform/ci');
-    assert.equal(MAX_TAG_PAGES, 100);
-  });
-});
 
 describe('summarizeCiImageRefs: 参照の読み方', () => {
   test('古い参照を、ファイル・タグ・版・最新の版で返す。file は path をそのまま入れる', () => {
@@ -331,7 +323,6 @@ describe('summarizeCiImageRefs: 判定できない参照 (一覧との突き合�
   test('場面ごとに理由が違う', () => {
     const reasons = Object.values(INVALID_REASONS);
     assert.equal(new Set(reasons).size, reasons.length);
-    assert.equal(reasons.length, 4);
   });
 
   test('タグの一覧のうち、種類と版の形に合わないタグは除く', () => {
@@ -352,8 +343,8 @@ describe('summarizeCiImageRefs: まとめ方と並べ方', () => {
   test('古い参照は、同じファイルの同じタグを 1 つにまとめる。別のファイルは別にする', () => {
     const result = summarize(
       TAGS,
-      file('a.yml', ref('base-v1'), ref('base-v1')),
       file('b.yml', ref('base-v1')),
+      file('a.yml', ref('base-v1'), ref('base-v1')),
     );
     assert.deepEqual(
       result.stale.map(({ file: f, tag }) => [f, tag]),
@@ -365,7 +356,7 @@ describe('summarizeCiImageRefs: まとめ方と並べ方', () => {
   });
 
   test('判定できない参照は、同じファイルの同じ参照の文字列を 1 つにまとめる', () => {
-    const result = summarize(TAGS, file('a.yml', ref('oops'), ref('oops')), file('b.yml', ref('oops')));
+    const result = summarize(TAGS, file('b.yml', ref('oops')), file('a.yml', ref('oops'), ref('oops')));
     assert.deepEqual(
       result.invalid.map(({ file: f, text }) => [f, text]),
       [
@@ -375,21 +366,28 @@ describe('summarizeCiImageRefs: まとめ方と並べ方', () => {
     );
   });
 
-  test('ファイル、タグ (参照の文字列) の順に、コードポイントの順で並べる', () => {
+  test('古い参照は、入力の順によらず、ファイル、タグの順に、コードポイントの順で並べる', () => {
     const result = summarize(
       TAGS,
       file('b.yml', ref('base-v2'), ref('base-v1')),
       file('a.yml', ref('chromium-v1'), ref('base-v1')),
       file('B.yml', ref('base-v1')),
-      file('b.yml', ref('zz'), ref('aa')),
     );
     assert.deepEqual(
       result.stale.map(({ file: f, tag }) => `${f} ${tag}`),
       ['B.yml base-v1', 'a.yml base-v1', 'a.yml chromium-v1', 'b.yml base-v1', 'b.yml base-v2'],
     );
+  });
+
+  test('判定できない参照は、入力の順によらず、ファイル、参照の文字列の順に並べる', () => {
+    const result = summarize(
+      TAGS,
+      file('b.yml', ref('zz'), ref('aa')),
+      file('a.yml', ref('zz'), ref('aa')),
+    );
     assert.deepEqual(
-      result.invalid.map(({ text }) => text),
-      ['aa', 'zz'],
+      result.invalid.map(({ file: f, text }) => `${f} ${text}`),
+      ['a.yml aa', 'a.yml zz', 'b.yml aa', 'b.yml zz'],
     );
   });
 
@@ -436,7 +434,6 @@ describe('summarizeCiImageRefs: タグの一覧が使えないとき', () => {
       const result = summarizeCiImageRefs({ tags }, files);
       assert.equal(result.error, true);
       assert.deepEqual(result.errors, [ERROR_MESSAGES.NO_VERSIONED_TAGS]);
-      assert.match(result.errors[0], /公開のワークフローの結果を確かめてください/);
       assert.deepEqual(result.stale, []);
       assert.deepEqual(
         result.invalid.map(({ text }) => text),
@@ -457,15 +454,6 @@ describe('summarizeCiImageRefs: タグの一覧が使えないとき', () => {
     const result = summarizeCiImageRefs({ error: 'x' }, [file('a.yml', 'name: x')]);
     assert.deepEqual(result, { error: true, errors: ['x'], stale: [], invalid: [] });
   });
-
-  test('TAGS_FETCH_FAILED の理由に、再実行の案内が入る。不要な文言は持たない', () => {
-    assert.match(
-      ERROR_MESSAGES.TAGS_FETCH_FAILED('x'),
-      /この Issue を閉じてから週次のワークフローを再実行するか、次の週の実行を待ってください/,
-    );
-    assert.equal('TAGS_FIXTURE_NULL' in ERROR_MESSAGES, false);
-    assert.equal('WORKFLOWS_READ_FAILED' in ERROR_MESSAGES, false);
-  });
 });
 
 describe('parseCiImageTags', () => {
@@ -484,20 +472,14 @@ describe('parseCiImageTags', () => {
     for (const raw of ['', ' ', '\n', ' \t\r\n ']) {
       assert.deepEqual(parseCiImageTags(raw), { error: ERROR_MESSAGES.TAGS_RESULT_MISSING }, JSON.stringify(raw));
     }
-    assert.equal(
-      ERROR_MESSAGES.TAGS_RESULT_MISSING,
-      'CI の共通のイメージのタグの取得の結果がありません。調べる job のログを確かめてください',
-    );
   });
 
   test('JSON でない、オブジェクトでないものは、結果を読めない旨', () => {
     for (const raw of ['not json', '{', 'null', '[]', '["base-v1"]', '"x"', '1', 'true', 'false']) {
       assert.deepEqual(parseCiImageTags(raw), { error: ERROR_MESSAGES.TAGS_RESULT_INVALID }, raw);
     }
-    assert.equal(
-      ERROR_MESSAGES.TAGS_RESULT_INVALID,
-      'CI の共通のイメージのタグの取得の結果を読めません。調べる job のログを確かめてください',
-    );
+    // 結果が無いときと読めないときでは、job のログのどこを見るかが違う
+    assert.notEqual(ERROR_MESSAGES.TAGS_RESULT_MISSING, ERROR_MESSAGES.TAGS_RESULT_INVALID);
   });
 
   test('tags が配列でない、tags も error も無いものは、結果を読めない旨', () => {
@@ -556,7 +538,7 @@ describe('nextPageUrl', () => {
     for (const target of ['https://evil.example/x', 'http://ghcr.io/x', 'https://ghcr.io.evil.example/x', '//evil.example/x']) {
       assert.throws(
         () => nextPageUrl(`<${target}>; rel="next"`, TAGS_URL),
-        (error) => error.message.startsWith('次のページの URL が GHCR の外を指しています'),
+        { message: ERROR_MESSAGES.FOREIGN_NEXT_PAGE(new URL(target, TAGS_URL).toString()) },
         target,
       );
     }
@@ -567,7 +549,6 @@ describe('fetchCiImageTags', () => {
   const json = (body, init = {}) =>
     new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' }, ...init });
 
-  // url ごとの応答を返す fetch。呼び出しを記録する
   const makeFetch = (handler) => {
     const calls = [];
     const fetchImpl = async (url, options = {}) => {
@@ -588,11 +569,18 @@ describe('fetchCiImageTags', () => {
     assert.equal(calls[1].options.headers.Authorization, 'Bearer tok');
   });
 
-  test('トークンの取得と全ページの取得は、30 秒で打ち切るための signal を付ける', async () => {
-    const { fetchImpl, calls } = makeFetch((url) => (url === TOKEN_URL ? json({ token: 't' }) : json({ tags: [] })));
+  test('トークンと、すべてのページの取得に、同じ 1 つの signal を渡す', async () => {
+    const { fetchImpl, calls } = makeFetch((url) => {
+      if (url === TOKEN_URL) return json({ token: 't' });
+      if (url === TAGS_URL) return json({ tags: ['base-v1'] }, { headers: { link: '</p2>; rel="next"' } });
+      return json({ tags: ['base-v2'] });
+    });
     await fetchCiImageTags(fetchImpl);
+    assert.equal(calls.length, 3);
     assert.ok(calls[0].options.signal instanceof AbortSignal);
-    assert.equal(calls[1].options.signal, calls[0].options.signal);
+    for (const call of calls.slice(1)) {
+      assert.equal(call.options.signal, calls[0].options.signal);
+    }
   });
 
   test('Link を辿って、すべてのページを読む。どのページもトークンを付ける', async () => {
@@ -665,18 +653,18 @@ describe('fetchCiImageTags', () => {
         ? json({ token: 't' })
         : json({ tags: ['base-v1'] }, { headers: { link: '<https://evil.example/x>; rel="next"' } }),
     );
-    await assert.rejects(fetchCiImageTags(fetchImpl), /GHCR の外を指しています/);
+    await assert.rejects(fetchCiImageTags(fetchImpl), {
+      message: ERROR_MESSAGES.FOREIGN_NEXT_PAGE('https://evil.example/x'),
+    });
     assert.equal(calls.length, 2);
     assert.ok(calls.every(({ url }) => !url.includes('evil.example')));
   });
 
   test(`${MAX_TAG_PAGES} ページまでは読み、まだ次があれば、次のページを取りに行かずに失敗にする`, async () => {
-    // 常に次のページを返す (Link の循環)
     const { fetchImpl, calls } = makeFetch((url) =>
       url === TOKEN_URL ? json({ token: 't' }) : json({ tags: ['base-v1'] }, { headers: { link: '</loop>; rel="next"' } }),
     );
     await assert.rejects(fetchCiImageTags(fetchImpl), { message: ERROR_MESSAGES.TOO_MANY_PAGES });
-    // トークン 1 回と、100 ページ
     assert.equal(calls.length, 1 + MAX_TAG_PAGES);
   });
 

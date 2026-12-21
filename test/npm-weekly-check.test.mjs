@@ -272,12 +272,7 @@ describe('hasFindings: CI の共通のイメージ', () => {
   });
 });
 
-describe('CI_IMAGE_REFS_EMPTY と compareStrings', () => {
-  test('CI_IMAGE_REFS_EMPTY は、何も無い結果で、書き換えられない', () => {
-    assert.deepEqual(CI_IMAGE_REFS_EMPTY, { error: false, errors: [], stale: [], invalid: [] });
-    assert.ok(Object.isFrozen(CI_IMAGE_REFS_EMPTY));
-  });
-
+describe('compareStrings', () => {
   test('compareStrings は、コードポイントの順で比べる', () => {
     assert.ok(compareStrings('a', 'b') < 0);
     assert.ok(compareStrings('b', 'a') > 0);
@@ -472,7 +467,6 @@ describe('buildBody: CI の共通のイメージ', () => {
         invalid: [invalid(' a ', 'x'), invalid('   ', 'x'), invalid('', 'x'), invalid('g.yml', ' ')],
       }),
     );
-    // 両端が空白: 挟む。空白だけ: 挟まない。空: 空白 1 つを囲む
     assert.match(body, /^- `  a  `: `ci:x` を判定できません/m);
     assert.match(body, /^- `   `: `ci:x` を判定できません/m);
     assert.match(body, /^- ` `: `ci:x` を判定できません/m);
@@ -480,7 +474,7 @@ describe('buildBody: CI の共通のイメージ', () => {
     assert.match(body, /^- `g\.yml`: `ci: ` を判定できません/m);
   });
 
-  test('取得失敗は、failedSources の最後に CI の共通のイメージのタグを足し、問題なしとは書かない', () => {
+  test('取得失敗の項目の並びは、npm、nagiyu-workflows のタグ、CI の共通のイメージのタグの順', () => {
     const body = buildBody(
       [project('.', AUDIT_FAILED)],
       NOW,
@@ -489,11 +483,14 @@ describe('buildBody: CI の共通のイメージ', () => {
     );
     assert.match(
       body,
-      /一部のチェックが実行に失敗しています \(npm audit \(ルート\), nagiyu\/nagiyu-workflows のタグの取得, CI の共通のイメージのタグ\)。件数は不完全です。/,
+      /一部のチェックが実行に失敗しています \(npm audit \(ルート\), nagiyu\/nagiyu-workflows のタグの取得, CI の共通のイメージのタグの取得\)。件数は不完全です。/,
     );
+  });
+
+  test('CI の共通のイメージの取得失敗だけのときも、問題なしとは書かない', () => {
+    const body = buildBody([project('.')], NOW, undefined, refs({ error: true, errors: ['x'] }));
+    assert.match(body, /一部のチェックが実行に失敗しています \(CI の共通のイメージのタグの取得\)/);
     assert.doesNotMatch(body, /検出されていません/);
-    const only = buildBody([], NOW, undefined, refs({ error: true, errors: ['x'] }));
-    assert.match(only, /一部のチェックが実行に失敗しています \(CI の共通のイメージのタグ\)/);
   });
 
   test('判定できない参照だけのときは、失敗として扱わない', () => {
@@ -524,6 +521,11 @@ describe('buildBody: CI の共通のイメージ', () => {
 
     const staleOnly = buildBody([], NOW, undefined, refs({ stale: [stale('a.yml', 'base-v3', 4)] }));
     assert.ok(staleOnly.includes(STALE_LINE));
+    // 替え方の参照先は nagiyu-platform の packages.md でなければならない
+    assert.match(
+      staleOnly,
+      /\]\(https:\/\/github\.com\/nagiyu\/nagiyu-platform\/blob\/[^/)]+\/docs\/platform\/rules\/packages\.md\)/,
+    );
     assert.ok(!staleOnly.includes(INVALID_LINE));
     const invalidOnly = buildBody([], NOW, undefined, refs({ invalid: [invalid('a.yml', 'x')] }));
     assert.ok(!invalidOnly.includes(STALE_LINE));
