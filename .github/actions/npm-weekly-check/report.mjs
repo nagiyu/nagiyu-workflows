@@ -26,7 +26,7 @@ export const WORKFLOW_REFS_FAILED = Object.freeze({
   refs: [],
 });
 
-// CI の共通のイメージのタグの結果を渡さない呼び出しでは、古い参照も判定できない参照も無いものとして、表の行を 0 にし、節を出さず、起票の判定にも加えない
+// CI の共通のイメージのタグの結果を渡さない呼び出しでは、古い参照も判定できない参照も取得失敗も無いものとして、表の行を 0 にし、節を出さず、起票の判定にも加えない
 export const CI_IMAGE_REFS_EMPTY = Object.freeze({ error: false, errors: [], stale: [], invalid: [] });
 
 export const OUTDATED_FAILED = Object.freeze({
@@ -288,7 +288,7 @@ export function buildTitle(now) {
   return `[NPM管理] ${year}年第${week}週 パッケージ管理レポート (${date})`;
 }
 
-/** workflow のパスや参照の文字列は呼ぶ側が書いたもので、バッククォートや両端の半角の空白を含みうる。それでもコード表記が崩れないように囲む (改行は含まない前提) */
+/** workflow のパスや参照の文字列は呼ぶ側が書いたもので、バッククォートや両端の半角の空白を含みうる。それでもコード表記が崩れないように囲む */
 function codeSpan(text) {
   const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
   const fence = '`'.repeat(longest + 1);

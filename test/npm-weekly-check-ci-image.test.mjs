@@ -158,6 +158,18 @@ describe('summarizeCiImageRefs: 参照の読み方', () => {
     );
   });
 
+  test('式の中は、ASCII でない文字や `}` を含んでも、式として読む', () => {
+    const result = summarize(TAGS, file('a.yml', ref('${{ ｋ }}base-v3'), ref('${{ a } b }}base-v3')));
+    assert.deepEqual(
+      result.stale.map(({ tag, latest }) => [tag, latest]),
+      [
+        ['${{ a } b }}base-v3', 4],
+        ['${{ ｋ }}base-v3', 4],
+      ],
+    );
+    assert.deepEqual(result.invalid, []);
+  });
+
   test('同じ行に読める参照があっても、読めない書き方の参照は判定できない参照に積む', () => {
     const result = summarize(TAGS, file('a.yml', `${IMAGE}base-v1 ${IMAGE}oops`));
     assert.deepEqual(
@@ -541,6 +553,10 @@ describe('nextPageUrl', () => {
       nextPageUrl('</p>; rel="prev", </v2/x?a=1,2>; rel="next"', TAGS_URL),
       'https://ghcr.io/v2/x?a=1,2',
     );
+  });
+
+  test('next を含むものが複数あれば、最初のものを選ぶ', () => {
+    assert.equal(nextPageUrl('</a>; rel="next", </b>; rel="next"', TAGS_URL), 'https://ghcr.io/a');
   });
 
   test('相対の URL は今のページの URL を基準に解決する', () => {

@@ -245,7 +245,7 @@ Node の版を書いたファイルが `.nvmrc` 以外のときは、`npm-weekly
 - 調べる job で、先に呼ぶ側のリポジトリを checkout する
 - 調べたい npm プロジェクトは、それぞれ `package.json` と `package-lock.json` を持つ
 - Node の版を書いたファイルがある。既定は `.nvmrc`。すべてのプロジェクトを、この版で調べる
-- 調べる job から `ghcr.io` へ匿名で通信できる。CI の共通のイメージのタグの一覧を GHCR から取る。届かなければ、取得失敗を知らせる Issue が立つ
+- 調べる job から `ghcr.io` へ匿名で通信できる。CI の共通のイメージのタグの一覧を GHCR から取る。届かなければ、取得失敗を知らせる Issue が立つ (前の週の Issue が open のまま残っていれば立たない)
 
 ## weekly-exploratory-test (composite action)
 
