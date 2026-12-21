@@ -26,7 +26,7 @@ export const WORKFLOW_REFS_FAILED = Object.freeze({
   refs: [],
 });
 
-// CI の共通のイメージのタグの判定 (summarizeCiImageRefs) の結果の空。hasFindings と buildBody の既定値
+// CI の共通のイメージのタグの結果を渡さない呼び出しでも、従来の本文と起票の判定のまま動かすための既定値
 export const CI_IMAGE_REFS_EMPTY = Object.freeze({ error: false, errors: [], stale: [], invalid: [] });
 
 export const OUTDATED_FAILED = Object.freeze({
@@ -288,7 +288,7 @@ export function buildTitle(now) {
   return `[NPM管理] ${year}年第${week}週 パッケージ管理レポート (${date})`;
 }
 
-/** コード表記。中のいちばん長いバッククォートの並びより 1 つ多いバッククォートで囲み、中身にバッククォートがあるか両端が半角の空白なら、内側に半角の空白を 1 つずつ挟む */
+/** workflow のパスや参照の文字列は呼ぶ側が書いたもので、バッククォートや両端の空白を含みうる。それでもコード表記が崩れないよう、CommonMark の規則に沿って囲む */
 function codeSpan(text) {
   const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
   const fence = '`'.repeat(longest + 1);
@@ -348,7 +348,7 @@ export function buildBody(
     return sources.map((source) => `${source} (${projectLabel(dir)})`);
   });
   if (workflowRefsFailed) failedSources.push(`${WORKFLOWS_REPO} のタグの取得`);
-  if (ciImageRefs.error) failedSources.push('CI の共通のイメージのタグ');
+  if (ciImageRefs.error) failedSources.push('CI の共通のイメージのタグの取得');
 
   const countCell = (value, failed) => (failed ? FAILED_CELL : String(value));
 

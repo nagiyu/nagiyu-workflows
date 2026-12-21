@@ -39,7 +39,7 @@ const PUBLISHED_TAG_PATTERN = new RegExp(String.raw`^([A-Za-z0-9_.-]+?)-v${VERSI
 const RETRY_HINT =
   'この Issue を閉じてから週次のワークフローを再実行するか、次の週の実行を待ってください。続くときは GHCR の状態を確かめてください';
 
-export const ERROR_MESSAGES = {
+export const ERROR_MESSAGES = Object.freeze({
   TAGS_FETCH_FAILED: (reason) =>
     `CI の共通のイメージのタグの一覧を取得できません (${RETRY_HINT}): ${reason}`,
   NO_VERSIONED_TAGS:
@@ -53,9 +53,9 @@ export const ERROR_MESSAGES = {
   TOO_MANY_PAGES: `タグの一覧が ${MAX_TAG_PAGES} ページを超えました`,
   TAGS_RESULT_MISSING: 'CI の共通のイメージのタグの取得の結果がありません。調べる job のログを確かめてください',
   TAGS_RESULT_INVALID: 'CI の共通のイメージのタグの取得の結果を読めません。調べる job のログを確かめてください',
-};
+});
 
-export const INVALID_REASONS = {
+export const INVALID_REASONS = Object.freeze({
   UNREADABLE: '参照の書き方を読めません。<種類>-v<整数> の形で書いてください',
   KIND_NOT_FOUND:
     '指す種類のタグが、公開済みのタグの一覧にありません。公開済みのタグを指すように直してください',
@@ -63,14 +63,14 @@ export const INVALID_REASONS = {
     '指す版のタグが、公開済みのタグの一覧にありません。公開済みのタグを指すように直してください',
   NO_COMMON_NEWER:
     '指しうる種類のすべてにそろって出ている、より新しい版がありません。公開の結果を確かめるか、種類の書き方を絞ってください',
-};
+});
 
 /**
  * file と `secondKey` の値の組みが同じものを 1 つにまとめ、file、`secondKey` の値の順に並べる。
  * @param {object[]} items
  * @param {string} secondKey
  */
-function uniqueSorted(items, secondKey) {
+function uniqueSortedBy(items, secondKey) {
   const seen = new Set();
   const unique = [];
   for (const item of items) {
@@ -263,8 +263,8 @@ export function summarizeCiImageRefs(tagsResult, files) {
   return {
     error: errors.length > 0,
     errors,
-    stale: uniqueSorted(stale, 'tag'),
-    invalid: uniqueSorted(invalid, 'text'),
+    stale: uniqueSortedBy(stale, 'tag'),
+    invalid: uniqueSortedBy(invalid, 'text'),
   };
 }
 
