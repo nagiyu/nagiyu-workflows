@@ -67,8 +67,6 @@ export const INVALID_REASONS = Object.freeze({
 
 /**
  * file と `secondKey` の値の組みが同じものを 1 つにまとめ、file、`secondKey` の値の順に並べる。
- * @param {object[]} items
- * @param {string} secondKey
  */
 function uniqueSortedBy(items, secondKey) {
   const seen = new Set();

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import {
-  CI_IMAGE,
   ERROR_MESSAGES,
   INVALID_REASONS,
   MAX_TAG_PAGES,
@@ -11,7 +10,7 @@ import {
   summarizeCiImageRefs,
 } from '../.github/actions/npm-weekly-check/ci-image.mjs';
 
-const IMAGE = `${CI_IMAGE}:`;
+const IMAGE = 'ghcr.io/nagiyu/nagiyu-platform/ci:';
 const TAGS_URL = 'https://ghcr.io/v2/nagiyu/nagiyu-platform/ci/tags/list';
 const TOKEN_URL = 'https://ghcr.io/token?scope=repository:nagiyu/nagiyu-platform/ci:pull';
 
@@ -322,6 +321,7 @@ describe('summarizeCiImageRefs: 判定できない参照 (一覧との突き合�
 
   test('場面ごとに理由が違う', () => {
     const reasons = Object.values(INVALID_REASONS);
+    assert.equal(reasons.length, 4);
     assert.equal(new Set(reasons).size, reasons.length);
   });
 
@@ -450,6 +450,17 @@ describe('summarizeCiImageRefs: タグの一覧が使えないとき', () => {
     assert.match(ERROR_MESSAGES.TAGS_FETCH_FAILED('HTTP 500'), /HTTP 500/);
   });
 
+  test('取得の失敗の理由には、Issue を閉じてから再実行するか次の週を待つ案内が入る', () => {
+    const reason = ERROR_MESSAGES.TAGS_FETCH_FAILED('x');
+    assert.match(reason, /この Issue を閉じてから/);
+    assert.match(reason, /再実行/);
+    assert.match(reason, /次の週/);
+  });
+
+  test('形の合うタグが無いときの理由には、公開の結果を確かめる案内が入る', () => {
+    assert.match(ERROR_MESSAGES.NO_VERSIONED_TAGS, /公開のワークフローの結果を確かめて/);
+  });
+
   test('参照が 1 つも無いときも、失敗はタグの一覧のものだけ', () => {
     const result = summarizeCiImageRefs({ error: 'x' }, [file('a.yml', 'name: x')]);
     assert.deepEqual(result, { error: true, errors: ['x'], stale: [], invalid: [] });
@@ -478,8 +489,10 @@ describe('parseCiImageTags', () => {
     for (const raw of ['not json', '{', 'null', '[]', '["base-v1"]', '"x"', '1', 'true', 'false']) {
       assert.deepEqual(parseCiImageTags(raw), { error: ERROR_MESSAGES.TAGS_RESULT_INVALID }, raw);
     }
-    // 結果が無いときと読めないときでは、job のログのどこを見るかが違う
     assert.notEqual(ERROR_MESSAGES.TAGS_RESULT_MISSING, ERROR_MESSAGES.TAGS_RESULT_INVALID);
+    for (const reason of [ERROR_MESSAGES.TAGS_RESULT_MISSING, ERROR_MESSAGES.TAGS_RESULT_INVALID]) {
+      assert.match(reason, /調べる job のログを確かめて/);
+    }
   });
 
   test('tags が配列でない、tags も error も無いものは、結果を読めない旨', () => {
@@ -535,10 +548,15 @@ describe('nextPageUrl', () => {
   });
 
   test('GHCR の外を指す URL は失敗にする', () => {
-    for (const target of ['https://evil.example/x', 'http://ghcr.io/x', 'https://ghcr.io.evil.example/x', '//evil.example/x']) {
+    for (const [target, resolved] of [
+      ['https://evil.example/x', 'https://evil.example/x'],
+      ['http://ghcr.io/x', 'http://ghcr.io/x'],
+      ['https://ghcr.io.evil.example/x', 'https://ghcr.io.evil.example/x'],
+      ['//evil.example/x', 'https://evil.example/x'],
+    ]) {
       assert.throws(
         () => nextPageUrl(`<${target}>; rel="next"`, TAGS_URL),
-        { message: ERROR_MESSAGES.FOREIGN_NEXT_PAGE(new URL(target, TAGS_URL).toString()) },
+        { message: ERROR_MESSAGES.FOREIGN_NEXT_PAGE(resolved) },
         target,
       );
     }
@@ -624,6 +642,7 @@ describe('fetchCiImageTags', () => {
       fetchCiImageTags(makeFetch(() => json({}, { status: 503 })).fetchImpl),
       { message: ERROR_MESSAGES.TOKEN_HTTP(503) },
     );
+    assert.match(ERROR_MESSAGES.TOKEN_HTTP(503), /503/);
     for (const body of [{}, { token: '' }, { token: 1 }, null]) {
       await assert.rejects(
         fetchCiImageTags(makeFetch(() => json(body)).fetchImpl),
@@ -636,6 +655,7 @@ describe('fetchCiImageTags', () => {
   test('一覧の取得の失敗は、HTTP の状態を添えて失敗にする', async () => {
     const { fetchImpl } = makeFetch((url) => (url === TOKEN_URL ? json({ token: 't' }) : json({}, { status: 500 })));
     await assert.rejects(fetchCiImageTags(fetchImpl), { message: ERROR_MESSAGES.TAGS_HTTP(500) });
+    assert.match(ERROR_MESSAGES.TAGS_HTTP(500), /500/);
   });
 
   test('2 ページ目以降の失敗も、失敗にする (一部のタグだけで判定しない)', async () => {
@@ -665,6 +685,7 @@ describe('fetchCiImageTags', () => {
       url === TOKEN_URL ? json({ token: 't' }) : json({ tags: ['base-v1'] }, { headers: { link: '</loop>; rel="next"' } }),
     );
     await assert.rejects(fetchCiImageTags(fetchImpl), { message: ERROR_MESSAGES.TOO_MANY_PAGES });
+    assert.equal(MAX_TAG_PAGES, 100);
     assert.equal(calls.length, 1 + MAX_TAG_PAGES);
   });
 
