@@ -308,7 +308,7 @@ jobs:
 
     # 公開と同じ実行環境で確かめるため、共通イメージの上で動かす
     container:
-      image: ghcr.io/nagiyu/nagiyu-platform/ci:base-v3
+      image: ghcr.io/nagiyu/nagiyu-platform/ci:base-v6
 
     # コンテナのジョブでは run の既定のシェルが sh になり、bash の構文が通らない
     defaults:
