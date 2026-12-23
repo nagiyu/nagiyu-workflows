@@ -179,7 +179,7 @@ node -e "const c=require('node:crypto'),f=require('node:fs');const h=c.createHas
 
 ## npm-weekly-check (composite action)
 
-呼ぶ側のリポジトリの中の npm プロジェクトごとの依存の古さと脆弱性と、このリポジトリへの参照の古さを調べて、報告することがあれば、呼んだリポジトリに Issue を立てる。
+呼ぶ側のリポジトリの中の npm プロジェクトごとの依存の古さと脆弱性と、このリポジトリへの参照の古さと、CI の共通のイメージ (`ghcr.io/nagiyu/nagiyu-platform/ci`) のタグの古さを調べて、報告することがあれば、呼んだリポジトリに Issue を立てる。
 
 調べることと Issue の立て方、理由は [docs/npm-weekly-check.md](docs/npm-weekly-check.md) にある。
 
@@ -245,6 +245,7 @@ Node の版を書いたファイルが `.nvmrc` 以外のときは、`npm-weekly
 - 調べる job で、先に呼ぶ側のリポジトリを checkout する
 - 調べたい npm プロジェクトは、それぞれ `package.json` と `package-lock.json` を持つ
 - Node の版を書いたファイルがある。既定は `.nvmrc`。すべてのプロジェクトを、この版で調べる
+- 調べる job から `ghcr.io` へ匿名で通信できる。CI の共通のイメージのタグの一覧を GHCR から取る。届かなければ、取得失敗を知らせる Issue が立つ (前の週の Issue が open のまま残っていれば立たない)
 
 ## weekly-exploratory-test (composite action)
 

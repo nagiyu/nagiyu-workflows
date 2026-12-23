@@ -1,7 +1,8 @@
 // npm-weekly-check の入口。collect.sh が書き出したプロジェクトごとの npm audit と npm outdated の出力、
-// nagiyu-workflows のタグと、作業ディレクトリの .github/workflows から、Issue のタイトルと本文を作り、GITHUB_OUTPUT と step summary に書く。報告することが無ければ、タイトルと本文を空にする
+// nagiyu-workflows のタグと CI の共通のイメージのタグ、作業ディレクトリの .github/workflows から、Issue のタイトルと本文を作り、GITHUB_OUTPUT と step summary に書く。報告することが無ければ、タイトルと本文を空にする
 import { appendFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { parseCiImageTags, summarizeCiImageRefs } from './ci-image.mjs';
 import {
   WORKFLOWS_REPO,
   buildBody,
@@ -41,12 +42,15 @@ const workflowFiles = existsSync(WORKFLOWS_DIR)
 const workflowRefs = summarizeWorkflowRefs(read('tags.txt'), workflowFiles);
 if (workflowRefs.error) console.log(`::warning::${WORKFLOWS_REPO} のタグを取得できませんでした`);
 
+const ciImageRefs = summarizeCiImageRefs(parseCiImageTags(read('ci-image-tags.json')), workflowFiles);
+if (ciImageRefs.error) console.log('::warning::CI の共通のイメージのタグを取得できませんでした');
+
 const summary = (text) => {
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, text);
   console.log(text);
 };
 
-if (!hasFindings(projects, workflowRefs)) {
+if (!hasFindings(projects, workflowRefs, ciImageRefs)) {
   const checked = projects.map(({ dir }) => projectLabel(dir)).join(', ');
   summary(
     projects.length === 0
@@ -59,7 +63,7 @@ if (!hasFindings(projects, workflowRefs)) {
 
 const now = new Date();
 const title = buildTitle(now);
-const body = buildBody(projects, now, workflowRefs);
+const body = buildBody(projects, now, workflowRefs, ciImageRefs);
 
 // 本文は改行や記号を含むので、base64 にして outputs で渡す
 if (process.env.GITHUB_OUTPUT) {
