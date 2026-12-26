@@ -26,7 +26,7 @@ permissions:
   id-token: write
 jobs:
   publish:
-    uses: nagiyu/nagiyu-workflows/.github/workflows/npm-publish.yml@v0.11.0
+    uses: nagiyu/nagiyu-workflows/.github/workflows/npm-publish.yml@v0.11.1
     secrets:
       NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 ```
@@ -40,7 +40,7 @@ jobs:
 ```yaml
 jobs:
   publish:
-    uses: nagiyu/nagiyu-workflows/.github/workflows/npm-publish.yml@v0.11.0
+    uses: nagiyu/nagiyu-workflows/.github/workflows/npm-publish.yml@v0.11.1
     with:
       working-directory: packages/toolchain
     secrets:
@@ -98,7 +98,7 @@ jobs:
         with:
           persist-credentials: false
       - id: check
-        uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources@v0.11.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources@v0.11.1
 
   comment:
     runs-on: ubuntu-latest
@@ -108,7 +108,7 @@ jobs:
     permissions:
       pull-requests: write
     steps:
-      - uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources-comment@v0.11.0
+      - uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources-comment@v0.11.1
         with:
           body: ${{ needs.check.outputs.body }}
 ```
@@ -117,7 +117,7 @@ jobs:
 
 ```yaml
       - id: check
-        uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources@v0.11.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/docs-sources@v0.11.1
         with:
           docs-dir: packages/foo/docs
 ```
@@ -167,13 +167,15 @@ sources_hash: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 
 ### sources_hash の更新
 
-`sources` のコードを変えたり、`sources` を足したりすると、検査が落ちる。エラーと PR のコメントに「今のコードのハッシュ」が出るので、文書の本文が今のコードと合っているかを見直し、必要なら直したうえで、その値を `sources_hash` に書く。確かめずに値だけ書き換えると、検査が意味を失う。
+`sources` のコードを変えたり、`sources` を足したりしたら、push の前に、文書の本文が今のコードと合っているかを見直し、必要なら直したうえで、手元でハッシュを計算して `sources_hash` に書く。確かめずに値だけ書き換えると、検査が意味を失う。
 
-手元で計算するときは、リポジトリのルートで `sources` のパスを引数に渡す。パスの順は問わない。action と同じ値が出る。
+計算は、リポジトリのルートで `sources` のパスを引数に渡す。パスの順は問わない。action と同じ値が出る。
 
 ```sh
 node -e "const c=require('node:crypto'),f=require('node:fs');const h=c.createHash('sha256');for(const p of process.argv.slice(1).sort())h.update(p+'\n'+f.readFileSync(p,'utf8').replace(/\r\n/g,'\n'));console.log(h.digest('hex'))" src/api/client.ts src/api/types.ts
 ```
+
+エラーと PR のコメントに出る「今のコードのハッシュ」は、検査が落ちたときの確かめに使う。
 
 ## npm-weekly-check (composite action)
 
@@ -211,7 +213,7 @@ jobs:
         with:
           persist-credentials: false
       - id: check
-        uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check@v0.11.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check@v0.11.1
 
   issue:
     runs-on: ubuntu-latest
@@ -220,7 +222,7 @@ jobs:
     permissions:
       issues: write
     steps:
-      - uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check-issue@v0.11.0
+      - uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check-issue@v0.11.1
         with:
           title: ${{ needs.check.outputs.title }}
           body: ${{ needs.check.outputs.body }}
@@ -232,7 +234,7 @@ Node の版を書いたファイルが `.nvmrc` 以外のときは、`npm-weekly
 
 ```yaml
       - id: check
-        uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check@v0.11.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/npm-weekly-check@v0.11.1
         with:
           node-version-file: .node-version
 ```
@@ -273,7 +275,7 @@ jobs:
       body: ${{ steps.check.outputs.body }}
     steps:
       - id: check
-        uses: nagiyu/nagiyu-workflows/.github/actions/weekly-exploratory-test@v0.11.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/weekly-exploratory-test@v0.11.1
 
   issue:
     runs-on: ubuntu-latest
@@ -282,7 +284,7 @@ jobs:
     permissions:
       issues: write
     steps:
-      - uses: nagiyu/nagiyu-workflows/.github/actions/weekly-exploratory-test-issue@v0.11.0
+      - uses: nagiyu/nagiyu-workflows/.github/actions/weekly-exploratory-test-issue@v0.11.1
         with:
           title: ${{ needs.check.outputs.title }}
           body: ${{ needs.check.outputs.body }}
@@ -313,13 +315,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: nagiyu/nagiyu-workflows/.github/actions/node-version@v0.11.0
+      - uses: nagiyu/nagiyu-workflows/.github/actions/node-version@v0.11.1
 ```
 
 基準のファイルが `.node-version` 以外のときや、検査をリポジトリの一部に絞るときは、`with:` で渡す。
 
 ```yaml
-      - uses: nagiyu/nagiyu-workflows/.github/actions/node-version@v0.11.0
+      - uses: nagiyu/nagiyu-workflows/.github/actions/node-version@v0.11.1
         with:
           node-version-file: .nvmrc
           directory: infra
@@ -340,13 +342,13 @@ jobs:
 ```yaml
       - name: Get repository URI
         id: ecr
-        uses: nagiyu/nagiyu-workflows/.github/actions/get-stack-output@v0.11.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/get-stack-output@v0.11.1
         with:
           stack-name: my-service-ecr-dev
           output-key: RepositoryUri
 
       - name: Build and push image
-        uses: nagiyu/nagiyu-workflows/.github/actions/push-ecr-image@v0.11.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/push-ecr-image@v0.11.1
         with:
           repository-uri: ${{ steps.ecr.outputs.value }}
           dockerfile: web/Dockerfile
@@ -355,7 +357,7 @@ jobs:
             latest
 
       - name: Health check
-        uses: nagiyu/nagiyu-workflows/.github/actions/health-check@v0.11.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/health-check@v0.11.1
         with:
           base-url: https://example.nagiyu.com
 ```
@@ -411,7 +413,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - id: pr
-        uses: nagiyu/nagiyu-workflows/.github/actions/dev-lock-pr@v0.11.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/dev-lock-pr@v0.11.1
         with:
           pr-number: ${{ inputs.pr-number }}
 
@@ -424,7 +426,7 @@ jobs:
 
       - id: lock
         if: ${{ steps.pr.outputs.found == 'true' }}
-        uses: nagiyu/nagiyu-workflows/.github/actions/dev-lock@v0.11.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/dev-lock@v0.11.1
         with:
           bucket: <ロックのバケット>
           pr-number: ${{ steps.pr.outputs.pr-number }}
@@ -435,7 +437,7 @@ jobs:
       # (デプロイの手順。どの step にも if: ${{ steps.lock.outputs.deploy == 'true' }} を付ける)
 
       - if: ${{ steps.lock.outputs.deploy == 'true' }}
-        uses: nagiyu/nagiyu-workflows/.github/actions/dev-lock-current@v0.11.0
+        uses: nagiyu/nagiyu-workflows/.github/actions/dev-lock-current@v0.11.1
         with:
           bucket: <ロックのバケット>
 ```
