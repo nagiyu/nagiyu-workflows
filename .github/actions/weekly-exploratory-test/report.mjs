@@ -68,7 +68,7 @@ export function buildBody(repo, now, branch) {
 - このリポジトリの [\`exploratory-test\`](https://github.com/${repo}/blob/HEAD/${SKILL_PATH}) スキル: このサービスの起動の手順と勘所、偽のサーバー
 - nagiyu-platform の [\`exploratory-test\`](${PLATFORM_URL}/${SKILL_PATH}) スキル: 探索的テストの指針、起票の基準、結果の見せ方
 
-結果を残したら、この Issue をクローズします。
+この Issue をクローズするのは、nagiyu-platform のスキルの流れを、起票した Issue の版を付けるところまで終えてからです。版が決まるのを待つ間は、開いたままにします。
 
 ---
 
